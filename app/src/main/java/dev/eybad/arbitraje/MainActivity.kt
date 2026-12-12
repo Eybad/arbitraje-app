@@ -1,5 +1,6 @@
 package dev.eybad.arbitraje
 
+import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -86,7 +87,7 @@ private class CreateExportDocumentContract : ActivityResultContract<CreateExport
         }
 
     override fun parseResult(resultCode: Int, intent: Intent?): Uri? =
-        if (resultCode == ComponentActivity.RESULT_OK) intent?.data else null
+        if (resultCode == Activity.RESULT_OK) intent?.data else null
 }
 
 class MainActivity : ComponentActivity() {
