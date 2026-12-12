@@ -596,6 +596,7 @@ object XlsxImporter {
     private fun newXmlParser(bytes: ByteArray): XmlPullParser {
         val factory = XmlPullParserFactory.newInstance()
         factory.isNamespaceAware = true
+        factory.setFeature(XmlPullParser.FEATURE_PROCESS_DOCDECL, false)
         return factory.newPullParser().apply {
             setInput(ByteArrayInputStream(bytes), "UTF-8")
         }

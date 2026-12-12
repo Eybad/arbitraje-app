@@ -29,7 +29,7 @@ class BackupManager(
         context = context,
         dbName = helper.dbName,
         onBeforeCopy = {
-            helper.writableDatabase.rawQuery("PRAGMA wal_checkpoint(TRUNCATE)", null).close()
+            helper.writableDatabase.rawQuery("PRAGMA wal_checkpoint(TRUNCATE)", null).use { it.moveToFirst() }
         },
     )
 
