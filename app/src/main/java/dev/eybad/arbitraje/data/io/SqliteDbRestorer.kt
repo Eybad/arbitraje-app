@@ -73,7 +73,7 @@ class SqliteDbRestorer(
                 descuentosCount = countTable(tmpDb, "descuentos")
                 conceptosCount = countTable(tmpDb, "conceptos_descuento")
 
-                tmpDb.rawQuery("PRAGMA wal_checkpoint(TRUNCATE)", null).close()
+                tmpDb.rawQuery("PRAGMA wal_checkpoint(TRUNCATE)", null).use { it.moveToFirst() }
             } finally {
                 tmpDb.close()
             }

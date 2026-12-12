@@ -13,7 +13,7 @@ open class ArbitrajeDatabaseHelper(
         super.onConfigure(db)
         db.setForeignKeyConstraintsEnabled(true)
         db.enableWriteAheadLogging()
-        db.rawQuery("PRAGMA busy_timeout = 5000", null).close()
+        db.rawQuery("PRAGMA busy_timeout = 5000", null).use { it.moveToFirst() }
         db.execSQL("PRAGMA synchronous = NORMAL")
     }
 
