@@ -1,0 +1,63 @@
+{
+  "jornadas": [
+    {
+      "id": 1,
+      "fecha": "2026-05-01",
+      "estado": "ARBITRADO",
+      "partidos_total": 2.5,
+      "roles_detalle": "2c+1a",
+      "bruto": 250,
+      "total_descuentos": 25,
+      "neto": 225,
+      "certeza": "CONFIRMADO",
+      "nota": "Liga Municipal"
+    },
+    {
+      "id": 2,
+      "fecha": "2026-05-01",
+      "estado": "ARBITRADO",
+      "partidos_total": 1.0,
+      "roles_detalle": null,
+      "bruto": 100,
+      "total_descuentos": 10,
+      "neto": 90,
+      "certeza": "PROBABLE",
+      "nota": "Doble jornada"
+    },
+    {
+      "id": 3,
+      "fecha": "2026-05-02",
+      "estado": "LLUVIA",
+      "partidos_total": null,
+      "roles_detalle": null,
+      "bruto": null,
+      "total_descuentos": 0,
+      "neto": null,
+      "certeza": "CONFIRMADO",
+      "nota": "Suspendido 100%_test"
+    }
+  ],
+  "descuentos": [
+    {
+      "jornada_id": 1,
+      "fecha": "2026-05-01",
+      "concepto": "Asesoría",
+      "monto": 10,
+      "nota": null
+    },
+    {
+      "jornada_id": 2,
+      "fecha": "2026-05-01",
+      "concepto": "Asesoría",
+      "monto": 10,
+      "nota": null
+    },
+    {
+      "jornada_id": 1,
+      "fecha": "2026-05-01",
+      "concepto": "Caja",
+      "monto": 15,
+      "nota": "cuota"
+    }
+  ]
+}
