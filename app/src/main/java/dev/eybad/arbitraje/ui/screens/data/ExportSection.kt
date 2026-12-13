@@ -3,6 +3,7 @@ package dev.eybad.arbitraje.ui.screens.data
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -13,13 +14,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExposedDropdownMenuBox
-import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SegmentedButton
@@ -271,23 +270,28 @@ fun ExportSection(
 
         AnimatedVisibility(visible = advancedExpanded) {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                ExposedDropdownMenuBox(
-                    expanded = estadoMenuExpanded,
-                    onExpandedChange = { estadoMenuExpanded = it },
-                ) {
-                    OutlinedTextField(
-                        value = estadoFilter?.label ?: "Todos los estados",
-                        onValueChange = {},
-                        readOnly = true,
-                        label = { Text("Estado") },
-                        trailingIcon = {
-                            ExposedDropdownMenuDefaults.TrailingIcon(expanded = estadoMenuExpanded)
-                        },
+                Box(modifier = Modifier.fillMaxWidth()) {
+                    OutlinedButton(
+                        onClick = { estadoMenuExpanded = true },
                         modifier = Modifier
                             .fillMaxWidth()
-                            .menuAnchor(MenuAnchorType.PrimaryNotEditable),
-                    )
-                    ExposedDropdownMenu(
+                            .heightIn(min = 48.dp),
+                    ) {
+                        if (estadoFilter != null) {
+                            EstadoColorDot(estado = estadoFilter)
+                            Spacer(modifier = Modifier.width(8.dp))
+                        }
+                        Text(
+                            text = estadoFilter?.let { "Estado: ${it.label}" } ?: "Estado: Todos",
+                            modifier = Modifier.weight(1f),
+                        )
+                        AppIcon(
+                            resId = if (estadoMenuExpanded) AppIcons.ExpandLess else AppIcons.ExpandMore,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                    DropdownMenu(
                         expanded = estadoMenuExpanded,
                         onDismissRequest = { estadoMenuExpanded = false },
                     ) {
