@@ -3,6 +3,7 @@ package dev.eybad.arbitraje.ui.screens.settings
 import android.os.Build
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -28,9 +29,6 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -43,6 +41,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -52,7 +51,9 @@ import androidx.compose.ui.unit.dp
 import dev.eybad.arbitraje.BuildConfig
 import dev.eybad.arbitraje.data.db.SchemaV2
 import dev.eybad.arbitraje.data.prefs.AppPalette
+import dev.eybad.arbitraje.data.prefs.CardStyle
 import dev.eybad.arbitraje.data.prefs.ListDensity
+import dev.eybad.arbitraje.data.prefs.MotionSpeed
 import dev.eybad.arbitraje.data.prefs.StartupFilter
 import dev.eybad.arbitraje.data.prefs.StartupTab
 import dev.eybad.arbitraje.data.prefs.ThemeMode
@@ -61,11 +62,15 @@ import dev.eybad.arbitraje.ui.components.AppIcon
 import dev.eybad.arbitraje.ui.components.AppIcons
 import dev.eybad.arbitraje.ui.components.EstadoColorDot
 import dev.eybad.arbitraje.ui.components.SectionCard
+import dev.eybad.arbitraje.ui.components.TonalSegmentedControl
 import dev.eybad.arbitraje.ui.format.UiFormatters
 import dev.eybad.arbitraje.ui.state.MainUiState
 import dev.eybad.arbitraje.ui.state.SettingsDestination
 import dev.eybad.arbitraje.ui.theme.LocalIsDarkTheme
+import dev.eybad.arbitraje.ui.theme.LocalIsMonochromeTheme
 import dev.eybad.arbitraje.ui.theme.Palettes
+import dev.eybad.arbitraje.ui.theme.cardBorderStroke
+import dev.eybad.arbitraje.ui.theme.readSystemAnimatorScale
 
 @Composable
 fun SettingsRootScreen(
@@ -92,36 +97,41 @@ fun SettingsRootScreen(
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         SettingsCategoryRow(
             iconRes = AppIcons.Database,
             title = SettingsDestination.DATA_BACKUPS.title,
             subtitle = dataSubtitle,
+            shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomStart = 4.dp, bottomEnd = 4.dp),
             onClick = { onNavigate(SettingsDestination.DATA_BACKUPS) },
         )
         SettingsCategoryRow(
             iconRes = AppIcons.Tag,
             title = SettingsDestination.CONCEPTOS.title,
             subtitle = "$activeConceptos activos de ${state.conceptos.size} · orden y montos por defecto",
+            shape = RoundedCornerShape(4.dp),
             onClick = { onNavigate(SettingsDestination.CONCEPTOS) },
         )
         SettingsCategoryRow(
             iconRes = AppIcons.Tune,
             title = SettingsDestination.DEFAULTS.title,
             subtitle = "Moneda ${prefs.currencySymbol} · Inicio: ${prefs.startupFilter.label}",
+            shape = RoundedCornerShape(4.dp),
             onClick = { onNavigate(SettingsDestination.DEFAULTS) },
         )
         SettingsCategoryRow(
             iconRes = AppIcons.Palette,
             title = SettingsDestination.APPEARANCE.title,
             subtitle = "${prefs.themeMode.label} · $appearanceColorLabel · ${prefs.listDensity.label}",
+            shape = RoundedCornerShape(4.dp),
             onClick = { onNavigate(SettingsDestination.APPEARANCE) },
         )
         SettingsCategoryRow(
             iconRes = AppIcons.Info,
             title = SettingsDestination.ABOUT.title,
             subtitle = "v${BuildConfig.VERSION_NAME} · SQLite v${SchemaV2.SCHEMA_VERSION} · 100% offline",
+            shape = RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp, bottomStart = 20.dp, bottomEnd = 20.dp),
             onClick = { onNavigate(SettingsDestination.ABOUT) },
         )
         Spacer(modifier = Modifier.height(16.dp))
@@ -133,14 +143,16 @@ private fun SettingsCategoryRow(
     iconRes: Int,
     title: String,
     subtitle: String,
+    shape: RoundedCornerShape,
     onClick: () -> Unit,
 ) {
+    val isMonochrome = LocalIsMonochromeTheme.current
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(16.dp),
+        shape = shape,
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         contentColor = MaterialTheme.colorScheme.onSurface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        border = cardBorderStroke(),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Row(
@@ -152,8 +164,12 @@ private fun SettingsCategoryRow(
         ) {
             Surface(
                 shape = CircleShape,
-                color = MaterialTheme.colorScheme.secondaryContainer,
-                contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                contentColor = if (isMonochrome) {
+                    MaterialTheme.colorScheme.onSurface
+                } else {
+                    MaterialTheme.colorScheme.primary
+                },
                 modifier = Modifier.size(40.dp),
             ) {
                 Box(contentAlignment = Alignment.Center) {
@@ -265,21 +281,12 @@ fun SettingsDefaultsScreen(
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                    StartupTab.entries.forEachIndexed { index, tab ->
-                        SegmentedButton(
-                            selected = prefs.startupTab == tab,
-                            onClick = { onUpdateStartupTab(tab) },
-                            shape = SegmentedButtonDefaults.itemShape(
-                                index = index,
-                                count = StartupTab.entries.size,
-                            ),
-                            icon = {},
-                        ) {
-                            Text(tab.label, maxLines = 1)
-                        }
-                    }
-                }
+                TonalSegmentedControl(
+                    options = StartupTab.entries,
+                    selectedOption = prefs.startupTab,
+                    optionLabel = { it.label },
+                    onSelect = onUpdateStartupTab,
+                )
             }
 
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -288,25 +295,12 @@ fun SettingsDefaultsScreen(
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                    StartupFilter.entries.forEachIndexed { index, filter ->
-                        SegmentedButton(
-                            selected = prefs.startupFilter == filter,
-                            onClick = { onUpdateStartupFilter(filter) },
-                            shape = SegmentedButtonDefaults.itemShape(
-                                index = index,
-                                count = StartupFilter.entries.size,
-                            ),
-                            icon = {},
-                        ) {
-                            Text(
-                                text = filter.label,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    }
-                }
+                TonalSegmentedControl(
+                    options = StartupFilter.entries,
+                    selectedOption = prefs.startupFilter,
+                    optionLabel = { it.label },
+                    onSelect = onUpdateStartupFilter,
+                )
             }
         }
 
@@ -355,13 +349,20 @@ fun SettingsAppearanceScreen(
     onUpdateThemeMode: (ThemeMode) -> Unit,
     onUpdateUseDynamicColor: (Boolean) -> Unit,
     onUpdatePalette: (AppPalette) -> Unit,
+    onUpdateOledDarkBackground: (Boolean) -> Unit,
     onUpdateListDensity: (ListDensity) -> Unit,
+    onUpdateCardStyle: (CardStyle) -> Unit,
+    onUpdateShowChartAverageLine: (Boolean) -> Unit,
+    onUpdateMotionSpeed: (MotionSpeed) -> Unit,
+    onUpdateHapticsEnabled: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val prefs = state.preferences
     val supportsDynamicColor = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
     val dynamicActive = supportsDynamicColor && prefs.useDynamicColor
     val isDark = LocalIsDarkTheme.current
+    val context = LocalContext.current
+    val systemAnimatorsDisabled = remember(context) { readSystemAnimatorScale(context) == 0f }
 
     Column(
         modifier = modifier
@@ -371,21 +372,21 @@ fun SettingsAppearanceScreen(
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         SectionCard(title = "Tema") {
-            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                ThemeMode.entries.forEachIndexed { index, mode ->
-                    SegmentedButton(
-                        selected = prefs.themeMode == mode,
-                        onClick = { onUpdateThemeMode(mode) },
-                        shape = SegmentedButtonDefaults.itemShape(
-                            index = index,
-                            count = ThemeMode.entries.size,
-                        ),
-                        icon = {},
-                    ) {
-                        Text(mode.label, maxLines = 1)
-                    }
-                }
-            }
+            TonalSegmentedControl(
+                options = ThemeMode.entries,
+                selectedOption = prefs.themeMode,
+                optionLabel = { it.label },
+                onSelect = onUpdateThemeMode,
+            )
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+
+            SettingsSwitchRow(
+                title = "Fondo negro OLED puro",
+                subtitle = "Usa negro absoluto (#000000) en modo oscuro para todas las paletas",
+                checked = prefs.oledDarkBackground,
+                onCheckedChange = onUpdateOledDarkBackground,
+            )
         }
 
         SectionCard(title = "Color") {
@@ -401,7 +402,7 @@ fun SettingsAppearanceScreen(
                 onCheckedChange = onUpdateUseDynamicColor,
             )
 
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
 
             Column(
                 modifier = Modifier
@@ -434,7 +435,7 @@ fun SettingsAppearanceScreen(
                             Surface(
                                 onClick = { if (!dynamicActive) onUpdatePalette(palette) },
                                 enabled = !dynamicActive,
-                                shape = RoundedCornerShape(12.dp),
+                                shape = RoundedCornerShape(14.dp),
                                 color = if (selected) {
                                     MaterialTheme.colorScheme.primaryContainer
                                 } else {
@@ -445,14 +446,11 @@ fun SettingsAppearanceScreen(
                                 } else {
                                     MaterialTheme.colorScheme.onSurface
                                 },
-                                border = BorderStroke(
-                                    width = if (selected) 1.5.dp else 1.dp,
-                                    color = if (selected) {
-                                        MaterialTheme.colorScheme.primary
-                                    } else {
-                                        MaterialTheme.colorScheme.outlineVariant
-                                    },
-                                ),
+                                border = if (selected) {
+                                    BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary)
+                                } else {
+                                    null
+                                },
                                 modifier = Modifier.weight(1f),
                             ) {
                                 Row(
@@ -464,7 +462,18 @@ fun SettingsAppearanceScreen(
                                         modifier = Modifier
                                             .size(18.dp)
                                             .clip(CircleShape)
-                                            .background(swatch),
+                                            .background(swatch)
+                                            .then(
+                                                if (palette == AppPalette.MONOCHROME) {
+                                                    Modifier.border(
+                                                        width = 1.dp,
+                                                        color = MaterialTheme.colorScheme.outline,
+                                                        shape = CircleShape,
+                                                    )
+                                                } else {
+                                                    Modifier
+                                                },
+                                            ),
                                     )
                                     Text(
                                         text = palette.label,
@@ -481,25 +490,75 @@ fun SettingsAppearanceScreen(
             }
         }
 
-        SectionCard(
-            title = "Densidad de lista",
-            subtitle = "Cómo se muestran las jornadas en la pantalla principal",
-        ) {
-            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                ListDensity.entries.forEachIndexed { index, density ->
-                    SegmentedButton(
-                        selected = prefs.listDensity == density,
-                        onClick = { onUpdateListDensity(density) },
-                        shape = SegmentedButtonDefaults.itemShape(
-                            index = index,
-                            count = ListDensity.entries.size,
-                        ),
-                        icon = {},
-                    ) {
-                        Text(density.label, maxLines = 1)
-                    }
+        SectionCard(title = "Diseño y gráficos") {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    text = "Densidad de lista",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                TonalSegmentedControl(
+                    options = ListDensity.entries,
+                    selectedOption = prefs.listDensity,
+                    optionLabel = { it.label },
+                    onSelect = onUpdateListDensity,
+                )
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    text = "Estilo de tarjetas",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                TonalSegmentedControl(
+                    options = CardStyle.entries,
+                    selectedOption = prefs.cardStyle,
+                    optionLabel = { it.label },
+                    onSelect = onUpdateCardStyle,
+                )
+            }
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+
+            SettingsSwitchRow(
+                title = "Línea de promedio en gráficos",
+                subtitle = "Muestra una línea punteada de referencia cuando hay varias barras",
+                checked = prefs.showChartAverageLine,
+                onCheckedChange = onUpdateShowChartAverageLine,
+            )
+        }
+
+        SectionCard(title = "Movimiento y respuesta") {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    text = "Animaciones",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                TonalSegmentedControl(
+                    options = MotionSpeed.entries,
+                    selectedOption = prefs.motionSpeed,
+                    optionLabel = { it.label },
+                    onSelect = onUpdateMotionSpeed,
+                )
+                if (systemAnimatorsDisabled) {
+                    Text(
+                        text = "Las animaciones están desactivadas a nivel sistema en Android.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
             }
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+
+            SettingsSwitchRow(
+                title = "Feedback háptico",
+                subtitle = "Vibración sutil al guardar, cambiar períodos y explorar gráficos",
+                checked = prefs.hapticsEnabled,
+                onCheckedChange = onUpdateHapticsEnabled,
+            )
         }
 
         Spacer(modifier = Modifier.height(16.dp))

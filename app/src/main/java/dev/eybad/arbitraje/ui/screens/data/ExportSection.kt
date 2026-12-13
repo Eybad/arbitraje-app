@@ -1,6 +1,14 @@
 package dev.eybad.arbitraje.ui.screens.data
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -21,9 +29,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -34,6 +39,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -49,8 +55,10 @@ import dev.eybad.arbitraje.ui.components.AppIcons
 import dev.eybad.arbitraje.ui.components.EstadoColorDot
 import dev.eybad.arbitraje.ui.components.IsoDatePickerDialog
 import dev.eybad.arbitraje.ui.components.SectionCard
+import dev.eybad.arbitraje.ui.components.TonalSegmentedControl
 import dev.eybad.arbitraje.ui.format.UiFormatters
 import dev.eybad.arbitraje.ui.state.MainUiState
+import dev.eybad.arbitraje.ui.theme.LocalMotionSpec
 import java.time.LocalDate
 import java.time.YearMonth
 import java.util.Locale
@@ -84,6 +92,12 @@ fun ExportSection(
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var pendingFileChoice by remember { mutableStateOf<Pair<ExportFormat, ExportRequest>?>(null) }
     var pickingDateField by remember { mutableStateOf<Int?>(null) }
+    val motion = LocalMotionSpec.current
+    val chevronRotation by animateFloatAsState(
+        targetValue = if (advancedExpanded) 180f else 0f,
+        animationSpec = if (motion.enabled) tween(motion.fastMs, easing = FastOutSlowInEasing) else snap(),
+        label = "export_advanced_chevron",
+    )
 
     val activeMonthIso = remember(state.selectedYear, state.selectedMonth) {
         String.format(Locale.ROOT, "%04d-%02d", state.selectedYear, state.selectedMonth)
@@ -170,30 +184,31 @@ fun ExportSection(
             ExportScopeMode.RANGE -> "Rango personalizado de fechas"
         },
     ) {
-        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-            ExportScopeMode.entries.forEachIndexed { index, mode ->
-                SegmentedButton(
-                    selected = scopeMode == mode,
-                    onClick = {
-                        scopeModeName = mode.name
-                        errorMessage = null
-                    },
-                    shape = SegmentedButtonDefaults.itemShape(
-                        index = index,
-                        count = ExportScopeMode.entries.size,
-                    ),
-                    icon = {},
-                ) {
-                    Text(
-                        text = mode.label,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
-        }
+        TonalSegmentedControl(
+            options = ExportScopeMode.entries,
+            selectedOption = scopeMode,
+            optionLabel = { it.label },
+            onSelect = { mode ->
+                scopeModeName = mode.name
+                errorMessage = null
+            },
+        )
 
-        if (scopeMode == ExportScopeMode.RANGE) {
+        AnimatedVisibility(
+            visible = scopeMode == ExportScopeMode.RANGE,
+            enter = if (motion.enabled) {
+                expandVertically(tween(motion.fastMs, easing = FastOutSlowInEasing)) +
+                    fadeIn(tween(motion.fastMs))
+            } else {
+                fadeIn(tween(0))
+            },
+            exit = if (motion.enabled) {
+                shrinkVertically(tween(motion.fastMs, easing = FastOutSlowInEasing)) +
+                    fadeOut(tween(motion.fastMs))
+            } else {
+                fadeOut(tween(0))
+            },
+        ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -261,14 +276,30 @@ fun ExportSection(
                 color = MaterialTheme.colorScheme.primary,
             )
             AppIcon(
-                resId = if (advancedExpanded) AppIcons.ExpandLess else AppIcons.ExpandMore,
+                resId = AppIcons.ExpandMore,
                 contentDescription = if (advancedExpanded) "Ocultar opciones" else "Mostrar opciones",
                 tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(20.dp),
+                modifier = Modifier
+                    .size(20.dp)
+                    .rotate(chevronRotation),
             )
         }
 
-        AnimatedVisibility(visible = advancedExpanded) {
+        AnimatedVisibility(
+            visible = advancedExpanded,
+            enter = if (motion.enabled) {
+                expandVertically(tween(motion.fastMs, easing = FastOutSlowInEasing)) +
+                    fadeIn(tween(motion.fastMs))
+            } else {
+                fadeIn(tween(0))
+            },
+            exit = if (motion.enabled) {
+                shrinkVertically(tween(motion.fastMs, easing = FastOutSlowInEasing)) +
+                    fadeOut(tween(motion.fastMs))
+            } else {
+                fadeOut(tween(0))
+            },
+        ) {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Box(modifier = Modifier.fillMaxWidth()) {
                     OutlinedButton(

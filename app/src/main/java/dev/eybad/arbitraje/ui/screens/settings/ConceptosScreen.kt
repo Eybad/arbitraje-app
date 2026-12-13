@@ -1,6 +1,5 @@
 package dev.eybad.arbitraje.ui.screens.settings
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -16,18 +15,20 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -36,6 +37,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
@@ -46,6 +48,10 @@ import dev.eybad.arbitraje.domain.ValidationException
 import dev.eybad.arbitraje.ui.components.AppIcon
 import dev.eybad.arbitraje.ui.components.AppIcons
 import dev.eybad.arbitraje.ui.format.UiFormatters
+import dev.eybad.arbitraje.ui.state.SnackbarEvent
+import dev.eybad.arbitraje.ui.state.UndoAction
+import dev.eybad.arbitraje.ui.theme.cardBorderStroke
+import dev.eybad.arbitraje.ui.theme.rememberAppHaptics
 
 private const val MAX_MONTO_DIGITS = 9
 
@@ -65,6 +71,8 @@ fun ConceptosScreen(
         onError: (String) -> Unit,
     ) -> Unit,
     onSwapOrder: (idA: Long, idB: Long) -> Unit,
+    snackbarEvent: SnackbarEvent? = null,
+    onPerformUndo: ((UndoAction) -> Unit)? = null,
     snackbarMessage: String? = null,
     onClearSnackbar: () -> Unit = {},
     onCreateConceptoWithResult: (
@@ -92,17 +100,36 @@ fun ConceptosScreen(
     var showCreateDialog by remember { mutableStateOf(false) }
     var editingConcepto by remember { mutableStateOf<ConceptoDescuento?>(null) }
     val snackbarHostState = remember { SnackbarHostState() }
+    val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
+    val haptics = rememberAppHaptics()
 
-    LaunchedEffect(snackbarMessage) {
-        val msg = snackbarMessage ?: return@LaunchedEffect
-        snackbarHostState.showSnackbar(msg)
-        onClearSnackbar()
+    LaunchedEffect(snackbarEvent?.id, snackbarMessage) {
+        if (snackbarEvent != null) {
+            snackbarHostState.currentSnackbarData?.dismiss()
+            val result = snackbarHostState.showSnackbar(
+                message = snackbarEvent.message,
+                actionLabel = snackbarEvent.actionLabel,
+                withDismissAction = snackbarEvent.actionLabel != null,
+                duration = if (snackbarEvent.actionLabel != null) SnackbarDuration.Long else SnackbarDuration.Short,
+            )
+            if (result == SnackbarResult.ActionPerformed && snackbarEvent.undoAction != null && onPerformUndo != null) {
+                onPerformUndo(snackbarEvent.undoAction)
+            } else {
+                onClearSnackbar()
+            }
+        } else if (snackbarMessage != null) {
+            snackbarHostState.currentSnackbarData?.dismiss()
+            snackbarHostState.showSnackbar(snackbarMessage)
+            onClearSnackbar()
+        }
     }
 
     Scaffold(
+        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
         topBar = {
             TopAppBar(
+                scrollBehavior = scrollBehavior,
                 title = { Text("Conceptos de descuento") },
                 navigationIcon = {
                     IconButton(onClick = onClose) {
@@ -115,7 +142,14 @@ fun ConceptosScreen(
             )
         },
         floatingActionButton = {
-            FloatingActionButton(onClick = { showCreateDialog = true }) {
+            FloatingActionButton(
+                onClick = {
+                    haptics.lightTap()
+                    showCreateDialog = true
+                },
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary,
+            ) {
                 AppIcon(
                     resId = AppIcons.Add,
                     contentDescription = "Nuevo concepto",
@@ -127,7 +161,7 @@ fun ConceptosScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 96.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 120.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             if (activeList.isNotEmpty()) {
@@ -150,10 +184,17 @@ fun ConceptosScreen(
                         currencySymbol = currencySymbol,
                         canMoveUp = index > 0,
                         canMoveDown = index < activeList.lastIndex,
-                        onMoveUp = { onSwapOrder(concepto.id, activeList[index - 1].id) },
-                        onMoveDown = { onSwapOrder(concepto.id, activeList[index + 1].id) },
+                        onMoveUp = {
+                            haptics.lightTap()
+                            onSwapOrder(concepto.id, activeList[index - 1].id)
+                        },
+                        onMoveDown = {
+                            haptics.lightTap()
+                            onSwapOrder(concepto.id, activeList[index + 1].id)
+                        },
                         onEdit = { editingConcepto = concepto },
                         onToggleActive = { checked ->
+                            haptics.lightTap()
                             onUpdateConcepto(
                                 concepto.id,
                                 concepto.nombre,
@@ -162,6 +203,7 @@ fun ConceptosScreen(
                                 concepto.aliases,
                             ) {}
                         },
+                        modifier = Modifier.animateItem(),
                     )
                 }
             }
@@ -186,10 +228,17 @@ fun ConceptosScreen(
                         currencySymbol = currencySymbol,
                         canMoveUp = index > 0,
                         canMoveDown = index < inactiveList.lastIndex,
-                        onMoveUp = { onSwapOrder(concepto.id, inactiveList[index - 1].id) },
-                        onMoveDown = { onSwapOrder(concepto.id, inactiveList[index + 1].id) },
+                        onMoveUp = {
+                            haptics.lightTap()
+                            onSwapOrder(concepto.id, inactiveList[index - 1].id)
+                        },
+                        onMoveDown = {
+                            haptics.lightTap()
+                            onSwapOrder(concepto.id, inactiveList[index + 1].id)
+                        },
                         onEdit = { editingConcepto = concepto },
                         onToggleActive = { checked ->
+                            haptics.lightTap()
                             onUpdateConcepto(
                                 concepto.id,
                                 concepto.nombre,
@@ -198,6 +247,7 @@ fun ConceptosScreen(
                                 concepto.aliases,
                             ) {}
                         },
+                        modifier = Modifier.animateItem(),
                     )
                 }
             }
@@ -261,22 +311,23 @@ private fun ConceptoRowCard(
     onMoveDown: () -> Unit,
     onEdit: () -> Unit,
     onToggleActive: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(14.dp),
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
         color = if (concepto.activo) {
             MaterialTheme.colorScheme.surfaceContainerLow
         } else {
             MaterialTheme.colorScheme.surfaceContainerLowest
         },
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        border = cardBorderStroke(),
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 14.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -301,8 +352,6 @@ private fun ConceptoRowCard(
                     onCheckedChange = onToggleActive,
                 )
             }
-
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
