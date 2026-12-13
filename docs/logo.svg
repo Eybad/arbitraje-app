@@ -1,0 +1,69 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="18 18 72 72" width="128" height="128" role="img" aria-label="Arbitraje">
+  <defs>
+    <linearGradient id="bg-obsidian" gradientUnits="userSpaceOnUse" x1="0.00" y1="0.00" x2="86.40" y2="108.00">
+      <stop offset="0%" stop-color="#24211D"/>
+      <stop offset="100%" stop-color="#171512"/>
+    </linearGradient>
+    <linearGradient id="gold-top-facet" gradientUnits="userSpaceOnUse" x1="24.75" y1="40.22" x2="77.43" y2="61.36">
+      <stop offset="0%" stop-color="#F5DF90"/>
+      <stop offset="52%" stop-color="#E5AA22"/>
+      <stop offset="100%" stop-color="#B8730B"/>
+    </linearGradient>
+    <linearGradient id="gold-lower-facet" gradientUnits="userSpaceOnUse" x1="72.28" y1="48.99" x2="39.04" y2="76.86">
+      <stop offset="0%" stop-color="#CC8614"/>
+      <stop offset="100%" stop-color="#7D4205"/>
+    </linearGradient>
+    <linearGradient id="gold-collar-tip" gradientUnits="userSpaceOnUse" x1="71.76" y1="35.72" x2="79.80" y2="44.43">
+      <stop offset="0%" stop-color="#FFF3BC"/>
+      <stop offset="100%" stop-color="#D79518"/>
+    </linearGradient>
+    <linearGradient id="gold-eyelet" gradientUnits="userSpaceOnUse" x1="28.69" y1="56.86" x2="37.52" y2="64.04">
+      <stop offset="0%" stop-color="#D99B26"/>
+      <stop offset="100%" stop-color="#8C530A"/>
+    </linearGradient>
+    <linearGradient id="gold-core" gradientUnits="userSpaceOnUse" x1="45.99" y1="53.25" x2="52.96" y2="60.22">
+      <stop offset="0%" stop-color="#FFF5C2"/>
+      <stop offset="54%" stop-color="#F2B824"/>
+      <stop offset="100%" stop-color="#B86E08"/>
+    </linearGradient>
+    <clipPath id="icon-mask">
+      <rect x="18" y="18" width="72" height="72" rx="16"/>
+    </clipPath>
+    <clipPath id="body-clip">
+      <path d="M45.85,42.18L56.09,39.63A0.85,0.85 0 0,1 57.12,40.24L57.91,43.45A0.75,0.75 0 0,0 58.82,43.99L61.67,43.28A0.75,0.75 0 0,0 62.24,42.65L62.76,38.52A0.85,0.85 0 0,1 63.39,37.80L68.02,36.65A1.15,1.15 0 0,1 69.41,37.49L71.37,45.35A1.15,1.15 0 0,1 70.54,46.74L66.18,47.83A3.40,3.40 0 0,0 63.76,52.16A15.00,15.00 0 1,1 45.85,42.18Z"/>
+    </clipPath>
+  </defs>
+  <g clip-path="url(#icon-mask)">
+    <g id="background-base">
+      <rect width="108" height="108" fill="url(#bg-obsidian)"/>
+    </g>
+    <g id="cardinal-ticks">
+      <line x1="85.20" y1="54.00" x2="88.00" y2="54.00" stroke="#FCEBA8" stroke-opacity="0.18" stroke-width="1.3" stroke-linecap="round"/>
+      <line x1="54.00" y1="85.20" x2="54.00" y2="88.00" stroke="#FCEBA8" stroke-opacity="0.18" stroke-width="1.3" stroke-linecap="round"/>
+      <line x1="22.80" y1="54.00" x2="20.00" y2="54.00" stroke="#FCEBA8" stroke-opacity="0.18" stroke-width="1.3" stroke-linecap="round"/>
+      <line x1="54.00" y1="22.80" x2="54.00" y2="20.00" stroke="#FCEBA8" stroke-opacity="0.18" stroke-width="1.3" stroke-linecap="round"/>
+    </g>
+    <g id="lanyard-eyelet">
+      <path d="M35.61,64.51A4.55,4.55 0 1,1 33.42,55.70A1.25,1.25 0 0,1 33.85,58.16A2.05,2.05 0 1,0 34.84,62.13A1.25,1.25 0 0,1 35.61,64.51Z" fill="url(#gold-eyelet)"/>
+    </g>
+    <g id="whistle-body-clipped" clip-path="url(#body-clip)">
+      <rect x="0" y="0" width="108" height="108" fill="url(#gold-top-facet)"/>
+      <path d="M34.51,57.78A15.00,15.00 0 0,1 45.85,42.18L57.40,39.30L57.75,40.71L46.20,43.58A13.55,13.55 0 0,0 35.96,57.68Z" fill="#FFF8D8" fill-opacity="0.58"/>
+      <path d="M62.34,38.06L70.11,36.13L70.43,37.44L62.16,39.50Z" fill="#FFF8D8" fill-opacity="0.58"/>
+      <path d="M58.44,44.09L62.03,43.19L62.05,44.12L58.65,44.96Z" fill="#FFF8D8" fill-opacity="0.38"/>
+      <path d="M28.03,65.76L79.73,45.79L86.58,73.25L33.21,86.55Z" fill="url(#gold-lower-facet)"/>
+      <path d="M57.82,56.34A8.35,8.35 0 0,1 41.93,60.30A8.90,8.90 0 0,0 57.82,56.34Z" fill="#FCEBA8" fill-opacity="0.78"/>
+    </g>
+    <g id="mouthpiece-collar">
+      <path d="M73.11,35.38L75.93,34.68A1.40,1.40 0 0,1 77.63,35.70L79.46,43.07A1.40,1.40 0 0,1 78.44,44.77L75.63,45.47A1.40,1.40 0 0,1 73.93,44.45L72.09,37.08A1.40,1.40 0 0,1 73.11,35.38Z" fill="url(#gold-collar-tip)"/>
+    </g>
+    <g id="acoustic-cavity">
+      <path d="M42.58,56.73A6.90,6.90 0 1,1 56.38,56.73A6.90,6.90 0 1,1 42.58,56.73Z" fill="#141310"/>
+      <path d="M43.03,59.19A6.90,6.90 0 0,1 56.32,55.88A6.90,6.90 0 0,0 43.03,59.19Z" fill="#080706"/>
+    </g>
+    <g id="acoustic-core">
+      <path d="M45.38,56.73A4.10,4.10 0 1,1 53.58,56.73A4.10,4.10 0 1,1 45.38,56.73Z" fill="url(#gold-core)"/>
+      <path d="M46.57,55.97A1.64,1.64 0 1,1 49.85,55.97A1.64,1.64 0 1,1 46.57,55.97Z" fill="#FFFBE6" fill-opacity="0.82"/>
+    </g>
+  </g>
+</svg>
