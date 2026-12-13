@@ -43,6 +43,7 @@ import dev.eybad.arbitraje.ui.components.AppIcons
 import dev.eybad.arbitraje.ui.components.ConfirmDialog
 import dev.eybad.arbitraje.ui.components.EstadoBadge
 import dev.eybad.arbitraje.ui.format.UiFormatters
+import dev.eybad.arbitraje.ui.theme.cardBorderStroke
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -102,9 +103,9 @@ fun JornadaDetailSheet(
                 }
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(16.dp),
                     color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    border = cardBorderStroke(),
                 ) {
                     Column(
                         modifier = Modifier
@@ -144,7 +145,7 @@ fun JornadaDetailSheet(
                             }
                         }
 
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
 
                         DetailRow(
                             label = "Bruto",
@@ -198,7 +199,7 @@ fun JornadaDetailSheet(
                 }
             }
 
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
 
             jornada.rolesDetalle?.takeIf { it.isNotBlank() }?.let { roles ->
                 DetailRow(label = "Roles / detalle", value = roles)

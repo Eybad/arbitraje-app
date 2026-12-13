@@ -1,6 +1,11 @@
 package dev.eybad.arbitraje.ui.screens.stats
 
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.animateIntAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -12,22 +17,25 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -41,6 +49,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import dev.eybad.arbitraje.domain.ConceptoTotal
+import dev.eybad.arbitraje.domain.Estado
 import dev.eybad.arbitraje.domain.Jornada
 import dev.eybad.arbitraje.domain.PeriodStats
 import dev.eybad.arbitraje.domain.StatsCalculator
@@ -48,18 +58,24 @@ import dev.eybad.arbitraje.domain.Validation
 import dev.eybad.arbitraje.ui.components.AppIcon
 import dev.eybad.arbitraje.ui.components.AppIcons
 import dev.eybad.arbitraje.ui.components.BulletComparisonCard
+import dev.eybad.arbitraje.ui.components.ChartMetric
 import dev.eybad.arbitraje.ui.components.DateRangeDialog
 import dev.eybad.arbitraje.ui.components.EstadoBadge
 import dev.eybad.arbitraje.ui.components.PeriodStepper
 import dev.eybad.arbitraje.ui.components.SectionCard
 import dev.eybad.arbitraje.ui.components.SimpleBarChart
+import dev.eybad.arbitraje.ui.components.TonalSegmentedControl
 import dev.eybad.arbitraje.ui.format.UiFormatters
 import dev.eybad.arbitraje.ui.state.MainUiState
 import dev.eybad.arbitraje.ui.state.PeriodFilterMode
+import dev.eybad.arbitraje.ui.theme.LocalMotionSpec
+import dev.eybad.arbitraje.ui.theme.cardBorderStroke
+import dev.eybad.arbitraje.ui.theme.rememberAppHaptics
 import java.time.LocalDate
 
 private const val DEFAULT_TOP_DISCOUNTS = 5
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun StatsScreen(
     state: MainUiState,
@@ -68,6 +84,7 @@ fun StatsScreen(
     onSetCustomRange: (String?, String?) -> Unit,
     onOpenJornada: (Long) -> Unit,
     modifier: Modifier = Modifier,
+    onDrillDownEstado: ((Estado) -> Unit)? = null,
     listState: LazyListState = rememberLazyListState(),
     periodJornadas: List<Jornada> = state.jornadas,
     sixMonthAverageNeto: Int? = null,
@@ -77,8 +94,22 @@ fun StatsScreen(
     val currency = state.preferences.currencySymbol
     val stats = state.stats
     val summary = stats.resumen
+    val motion = LocalMotionSpec.current
+    val haptics = rememberAppHaptics()
     var showRangeDialog by remember { mutableStateOf(false) }
     var showAllDiscounts by remember { mutableStateOf(false) }
+    var selectedMetric by remember { mutableStateOf(ChartMetric.NETO) }
+    var drillDownConcepto by remember { mutableStateOf<ConceptoTotal?>(null) }
+
+    val intSpec = if (motion.enabled) {
+        tween<Int>(durationMillis = motion.mediumMs, easing = FastOutSlowInEasing)
+    } else {
+        snap()
+    }
+    val animatedNeto by animateIntAsState(summary.neto, intSpec, label = "stats_neto")
+    val animatedBruto by animateIntAsState(summary.bruto, intSpec, label = "stats_bruto")
+    val animatedDescuentos by animateIntAsState(summary.descuentos, intSpec, label = "stats_descuentos")
+    val animatedJornadas by animateIntAsState(summary.jornadas, intSpec, label = "stats_jornadas")
 
     val dayRows = remember(periodJornadas) {
         StatsCalculator.byDay(StatsCalculator.filterValidMonetary(periodJornadas))
@@ -116,31 +147,18 @@ fun StatsScreen(
     ) {
         item(key = "period_selector", contentType = "selector") {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                    PeriodFilterMode.entries.forEachIndexed { index, mode ->
-                        SegmentedButton(
-                            selected = state.periodMode == mode,
-                            onClick = {
-                                if (mode == PeriodFilterMode.CUSTOM_RANGE) {
-                                    showRangeDialog = true
-                                } else {
-                                    onSelectPeriodMode(mode)
-                                }
-                            },
-                            shape = SegmentedButtonDefaults.itemShape(
-                                index = index,
-                                count = PeriodFilterMode.entries.size,
-                            ),
-                            icon = {},
-                        ) {
-                            Text(
-                                text = mode.label,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
+                TonalSegmentedControl(
+                    options = PeriodFilterMode.entries,
+                    selectedOption = state.periodMode,
+                    optionLabel = { it.label },
+                    onSelect = { mode ->
+                        if (mode == PeriodFilterMode.CUSTOM_RANGE) {
+                            showRangeDialog = true
+                        } else {
+                            onSelectPeriodMode(mode)
                         }
-                    }
-                }
+                    },
+                )
 
                 when (state.periodMode) {
                     PeriodFilterMode.CURRENT_MONTH, PeriodFilterMode.CURRENT_YEAR -> {
@@ -221,9 +239,9 @@ fun StatsScreen(
                                     style = MaterialTheme.typography.labelLarge,
                                 )
                                 val subtitle = buildString {
-                                    append("Bruto ${UiFormatters.formatMoney(summary.bruto, currency)}")
-                                    if (summary.descuentos > 0) {
-                                        append(" · Desc ${UiFormatters.formatDiscount(summary.descuentos, currency)}")
+                                    append("Bruto ${UiFormatters.formatMoney(animatedBruto, currency)}")
+                                    if (animatedDescuentos > 0) {
+                                        append(" · Desc ${UiFormatters.formatDiscount(animatedDescuentos, currency)}")
                                     }
                                 }
                                 Text(
@@ -234,7 +252,7 @@ fun StatsScreen(
                                 )
                             }
                             Text(
-                                text = UiFormatters.formatMoney(summary.neto, currency),
+                                text = UiFormatters.formatMoney(animatedNeto, currency),
                                 style = MaterialTheme.typography.headlineSmall.copy(fontFeatureSettings = "tnum"),
                                 fontWeight = FontWeight.Bold,
                                 maxLines = 1,
@@ -248,7 +266,7 @@ fun StatsScreen(
                     ) {
                         StatKpiTile(
                             label = "Arbitradas",
-                            value = UiFormatters.formatInt(summary.jornadas),
+                            value = UiFormatters.formatInt(animatedJornadas),
                             modifier = Modifier.weight(1f),
                         )
                         StatKpiTile(
@@ -280,15 +298,25 @@ fun StatsScreen(
                 is ChartDisplayModel.Bars -> {
                     item(key = "chart_section", contentType = "chart") {
                         SectionCard(title = chartModel.title) {
+                            TonalSegmentedControl(
+                                options = ChartMetric.entries,
+                                selectedOption = selectedMetric,
+                                optionLabel = { it.label },
+                                onSelect = { selectedMetric = it },
+                                height = 34.dp,
+                                compact = true,
+                            )
                             SimpleBarChart(
                                 items = chartModel.rows,
                                 currencySymbol = currency,
+                                metric = selectedMetric,
                                 selectedIndex = selectedChartIndex,
                                 onSelectIndex = { selectedChartIndex = it },
                             )
                             Spacer(modifier = Modifier.height(4.dp))
                             PeriodTable(
                                 rows = chartModel.rows,
+                                activeMetric = selectedMetric,
                                 selectedIndex = selectedChartIndex,
                                 onSelectRow = { selectedChartIndex = it },
                             )
@@ -335,13 +363,32 @@ fun StatsScreen(
                     val maxTotal = allDiscounts.maxOf { it.total }.coerceAtLeast(1)
 
                     SectionCard(title = "Descuentos por concepto") {
-                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             for (item in visibleDiscounts) {
-                                val fraction = (item.total.toFloat() / maxTotal.toFloat()).coerceIn(0.05f, 1f)
-                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                val targetFraction = (item.total.toFloat() / maxTotal.toFloat()).coerceIn(0.05f, 1f)
+                                val animatedFraction by animateFloatAsState(
+                                    targetValue = targetFraction,
+                                    animationSpec = if (motion.enabled) {
+                                        tween(durationMillis = motion.chartMs, easing = FastOutSlowInEasing)
+                                    } else {
+                                        snap()
+                                    },
+                                    label = "discount_bar_${item.concepto}",
+                                )
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .clickable {
+                                            haptics.lightTap()
+                                            drillDownConcepto = item
+                                        }
+                                        .padding(vertical = 4.dp, horizontal = 2.dp),
+                                    verticalArrangement = Arrangement.spacedBy(5.dp),
+                                ) {
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                     ) {
                                         Text(
@@ -359,6 +406,12 @@ fun StatsScreen(
                                             color = MaterialTheme.colorScheme.error,
                                             maxLines = 1,
                                         )
+                                        AppIcon(
+                                            resId = AppIcons.ChevronRight,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                                            modifier = Modifier.size(16.dp),
+                                        )
                                     }
                                     Box(
                                         modifier = Modifier
@@ -369,7 +422,7 @@ fun StatsScreen(
                                     ) {
                                         Box(
                                             modifier = Modifier
-                                                .fillMaxWidth(fraction)
+                                                .fillMaxWidth(animatedFraction)
                                                 .height(8.dp)
                                                 .clip(RoundedCornerShape(4.dp))
                                                 .background(MaterialTheme.colorScheme.error.copy(alpha = 0.78f)),
@@ -446,7 +499,9 @@ fun StatsScreen(
                                     )
                                 }
                                 if (idx < stats.mejoresJornadas.lastIndex) {
-                                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                                    HorizontalDivider(
+                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+                                    )
                                 }
                             }
                         }
@@ -457,19 +512,46 @@ fun StatsScreen(
             if (stats.conteoPorEstado.isNotEmpty()) {
                 item(key = "estado_summary", contentType = "estados") {
                     SectionCard(title = "Resumen por estado") {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             for (entry in stats.conteoPorEstado) {
+                                val rowModifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .then(
+                                        if (onDrillDownEstado != null) {
+                                            Modifier.clickable {
+                                                haptics.lightTap()
+                                                onDrillDownEstado(entry.estado)
+                                            }
+                                        } else {
+                                            Modifier
+                                        },
+                                    )
+                                    .padding(horizontal = 4.dp, vertical = 6.dp)
                                 Row(
-                                    modifier = Modifier.fillMaxWidth(),
+                                    modifier = rowModifier,
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     EstadoBadge(estado = entry.estado)
-                                    Text(
-                                        text = UiFormatters.formatInt(entry.cantidad),
-                                        style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
-                                        fontWeight = FontWeight.SemiBold,
-                                    )
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Text(
+                                            text = UiFormatters.formatInt(entry.cantidad),
+                                            style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
+                                            fontWeight = FontWeight.SemiBold,
+                                        )
+                                        if (onDrillDownEstado != null) {
+                                            AppIcon(
+                                                resId = AppIcons.ChevronRight,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                                                modifier = Modifier.size(16.dp),
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -491,6 +573,149 @@ fun StatsScreen(
             onDismiss = { showRangeDialog = false },
         )
     }
+
+    drillDownConcepto?.let { targetConcepto ->
+        ConceptoDrillDownSheet(
+            concepto = targetConcepto,
+            periodJornadas = periodJornadas,
+            currencySymbol = currency,
+            onDismiss = { drillDownConcepto = null },
+            onOpenJornada = { jornadaId ->
+                drillDownConcepto = null
+                onOpenJornada(jornadaId)
+            },
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ConceptoDrillDownSheet(
+    concepto: ConceptoTotal,
+    periodJornadas: List<Jornada>,
+    currencySymbol: String,
+    onDismiss: () -> Unit,
+    onOpenJornada: (Long) -> Unit,
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val matchingEntries = remember(concepto.concepto, periodJornadas) {
+        periodJornadas.mapNotNull { jornada ->
+            val items = jornada.descuentos.filter { it.conceptoNombre == concepto.concepto }
+            if (items.isEmpty()) {
+                null
+            } else {
+                Triple(
+                    jornada,
+                    items.sumOf { it.monto },
+                    items.mapNotNull { it.nota?.takeIf { n -> n.isNotBlank() } }.joinToString(" · "),
+                )
+            }
+        }
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp, vertical = 8.dp)
+                .navigationBarsPadding(),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = concepto.concepto,
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = "${concepto.veces}× en el período",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Text(
+                    text = UiFormatters.formatDiscount(concepto.total, currencySymbol),
+                    style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+
+            if (matchingEntries.isEmpty()) {
+                Text(
+                    text = "Sin jornadas asociadas en el período actual.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    matchingEntries.forEachIndexed { idx, (jornada, monto, descuentoNota) ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable { onOpenJornada(jornada.id) }
+                                .padding(vertical = 10.dp, horizontal = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = UiFormatters.formatJornadaDate(jornada.fecha, includeYear = true),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                )
+                                val subtitle = descuentoNota.ifBlank { jornada.nota.orEmpty() }
+                                if (subtitle.isNotBlank()) {
+                                    Text(
+                                        text = subtitle,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                            Text(
+                                text = UiFormatters.formatDiscount(monto, currencySymbol),
+                                style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.error,
+                                maxLines = 1,
+                            )
+                            AppIcon(
+                                resId = AppIcons.ChevronRight,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                                modifier = Modifier.size(16.dp),
+                            )
+                        }
+                        if (idx < matchingEntries.lastIndex) {
+                            HorizontalDivider(
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+                            )
+                        }
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+        }
+    }
 }
 
 private sealed class ChartDisplayModel {
@@ -507,9 +732,9 @@ private fun StatKpiTile(
 ) {
     Surface(
         modifier = modifier,
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(16.dp),
         color = MaterialTheme.colorScheme.surfaceContainerLow,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        border = cardBorderStroke(),
     ) {
         Column(
             modifier = Modifier.padding(12.dp),
@@ -536,9 +761,11 @@ private fun StatKpiTile(
 @Composable
 private fun PeriodTable(
     rows: List<PeriodStats>,
+    activeMetric: ChartMetric,
     selectedIndex: Int,
     onSelectRow: (Int) -> Unit,
 ) {
+    val motion = LocalMotionSpec.current
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(
             modifier = Modifier
@@ -594,14 +821,18 @@ private fun PeriodTable(
                 modifier = Modifier.weight(1.05f),
             )
         }
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
         rows.forEachIndexed { index, row ->
             val isSelected = index == selectedIndex
-            val rowBackground = if (isSelected) {
-                MaterialTheme.colorScheme.surfaceContainerHighest
-            } else {
-                MaterialTheme.colorScheme.surfaceContainerLow
-            }
+            val rowBackground by animateColorAsState(
+                targetValue = if (isSelected) {
+                    MaterialTheme.colorScheme.surfaceContainerHighest
+                } else {
+                    MaterialTheme.colorScheme.surfaceContainerLow
+                },
+                animationSpec = if (motion.enabled) tween(motion.fastMs) else snap(),
+                label = "period_table_row_bg_$index",
+            )
             val labelText = if (row.periodo.length == 10) {
                 UiFormatters.formatDayShort(row.periodo)
             } else {
@@ -637,6 +868,12 @@ private fun PeriodTable(
                 Text(
                     text = Validation.formatPartidos(row.partidos),
                     style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                    fontWeight = if (activeMetric == ChartMetric.PARTIDOS) FontWeight.SemiBold else FontWeight.Normal,
+                    color = if (activeMetric == ChartMetric.PARTIDOS) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.onSurface
+                    },
                     textAlign = TextAlign.End,
                     maxLines = 1,
                     softWrap = false,
@@ -645,6 +882,12 @@ private fun PeriodTable(
                 Text(
                     text = UiFormatters.formatInt(row.bruto),
                     style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                    fontWeight = if (activeMetric == ChartMetric.BRUTO) FontWeight.SemiBold else FontWeight.Normal,
+                    color = if (activeMetric == ChartMetric.BRUTO) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.onSurface
+                    },
                     textAlign = TextAlign.End,
                     maxLines = 1,
                     softWrap = false,
@@ -662,8 +905,12 @@ private fun PeriodTable(
                 Text(
                     text = UiFormatters.formatInt(row.neto),
                     style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
-                    fontWeight = FontWeight.SemiBold,
-                    color = if (row.neto < 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+                    fontWeight = if (activeMetric == ChartMetric.NETO) FontWeight.Bold else FontWeight.SemiBold,
+                    color = when {
+                        row.neto < 0 -> MaterialTheme.colorScheme.error
+                        activeMetric == ChartMetric.NETO -> MaterialTheme.colorScheme.primary
+                        else -> MaterialTheme.colorScheme.onSurface
+                    },
                     textAlign = TextAlign.End,
                     maxLines = 1,
                     softWrap = false,
