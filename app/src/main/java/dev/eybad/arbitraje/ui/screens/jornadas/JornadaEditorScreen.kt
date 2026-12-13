@@ -1,14 +1,18 @@
 package dev.eybad.arbitraje.ui.screens.jornadas
 
-import androidx.compose.foundation.horizontalScroll
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -16,12 +20,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AssistChip
-import androidx.compose.material3.DatePicker
-import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButton
@@ -34,15 +37,18 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -58,9 +64,11 @@ import dev.eybad.arbitraje.domain.ValidationException
 import dev.eybad.arbitraje.ui.components.AppIcon
 import dev.eybad.arbitraje.ui.components.AppIcons
 import dev.eybad.arbitraje.ui.components.ConfirmDialog
-import java.time.Instant
-import java.time.LocalDate
-import java.time.ZoneOffset
+import dev.eybad.arbitraje.ui.components.EstadoColorDot
+import dev.eybad.arbitraje.ui.components.IsoDatePickerDialog
+import dev.eybad.arbitraje.ui.format.UiFormatters
+
+private const val MAX_MONTO_DIGITS = 9
 
 private data class EditableDescuentoRow(
     val conceptoId: Long,
@@ -70,7 +78,7 @@ private data class EditableDescuentoRow(
     val nota: String,
 )
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun JornadaEditorScreen(
     existingJornada: Jornada?,
@@ -80,46 +88,140 @@ fun JornadaEditorScreen(
     yesterdayIso: String,
     onClose: () -> Unit,
     onSave: (editId: Long?, draft: JornadaDraft, onError: (String) -> Unit) -> Unit,
+    lastArbitratedJornada: Jornada? = null,
 ) {
     val isEditing = existingJornada != null
+    val haptics = LocalHapticFeedback.current
+    val scrollState = rememberScrollState()
     val activeConceptos = remember(conceptos) { conceptos.filter { it.activo } }
 
-    var fecha by remember(existingJornada?.id) {
-        mutableStateOf(existingJornada?.fecha ?: todayIso)
-    }
-    var estado by remember(existingJornada?.id) {
-        mutableStateOf(existingJornada?.estado ?: Estado.ARBITRADO)
-    }
-    var partidosText by remember(existingJornada?.id) {
-        mutableStateOf(
-            existingJornada?.partidosTotal?.let { Validation.formatPartidos(it) }.orEmpty(),
-        )
-    }
-    var brutoText by remember(existingJornada?.id) {
-        mutableStateOf(existingJornada?.bruto?.toString().orEmpty())
-    }
-    var nota by remember(existingJornada?.id) {
-        mutableStateOf(existingJornada?.nota.orEmpty())
-    }
-    var rolesDetalle by remember(existingJornada?.id) {
-        mutableStateOf(existingJornada?.rolesDetalle.orEmpty())
-    }
-    var certeza by remember(existingJornada?.id) {
-        mutableStateOf(existingJornada?.certeza ?: Certeza.CONFIRMADO)
-    }
-    var advancedExpanded by remember(existingJornada?.id, preferences.showAdvancedFields) {
+    val initialFecha = existingJornada?.fecha ?: todayIso
+    val initialEstado = existingJornada?.estado ?: Estado.ARBITRADO
+    val initialPartidos = existingJornada?.partidosTotal?.let { Validation.formatPartidos(it) }.orEmpty()
+    val initialBruto = existingJornada?.bruto?.toString().orEmpty()
+    val initialNota = existingJornada?.nota.orEmpty()
+    val initialRoles = existingJornada?.rolesDetalle.orEmpty()
+    val initialCerteza = existingJornada?.certeza ?: Certeza.CONFIRMADO
+
+    var fecha by rememberSaveable(existingJornada?.id) { mutableStateOf(initialFecha) }
+    var estadoName by rememberSaveable(existingJornada?.id) { mutableStateOf(initialEstado.name) }
+    val estado = Estado.fromStorage(estadoName) ?: Estado.ARBITRADO
+    var partidosText by rememberSaveable(existingJornada?.id) { mutableStateOf(initialPartidos) }
+    var brutoText by rememberSaveable(existingJornada?.id) { mutableStateOf(initialBruto) }
+    var nota by rememberSaveable(existingJornada?.id) { mutableStateOf(initialNota) }
+    var rolesDetalle by rememberSaveable(existingJornada?.id) { mutableStateOf(initialRoles) }
+    var certezaName by rememberSaveable(existingJornada?.id) { mutableStateOf(initialCerteza.name) }
+    val certeza = Certeza.entries.firstOrNull { it.name == certezaName } ?: Certeza.CONFIRMADO
+    var advancedExpanded by rememberSaveable(existingJornada?.id) {
         mutableStateOf(
             preferences.showAdvancedFields ||
-                !existingJornada?.rolesDetalle.isNullOrBlank() ||
-                (existingJornada != null && existingJornada.certeza != Certeza.CONFIRMADO),
+                initialRoles.isNotBlank() ||
+                initialCerteza != Certeza.CONFIRMADO,
         )
     }
 
-    val descuentoRows = remember(existingJornada?.id, activeConceptos) {
-        val list = mutableStateListOf<EditableDescuentoRow>()
+    val defaultDescuentoRows = remember(existingJornada?.id) {
         if (existingJornada != null) {
-            for (d in existingJornada.descuentos) {
-                list.add(
+            existingJornada.descuentos.map { d ->
+                EditableDescuentoRow(
+                    conceptoId = d.conceptoId,
+                    conceptoNombre = d.conceptoNombre,
+                    enabled = true,
+                    montoText = d.monto.toString(),
+                    nota = d.nota.orEmpty(),
+                )
+            }
+        } else {
+            activeConceptos
+                .filter { it.defaultMonto > 0 }
+                .map { c ->
+                    EditableDescuentoRow(
+                        conceptoId = c.id,
+                        conceptoNombre = c.nombre,
+                        enabled = true,
+                        montoText = c.defaultMonto.toString(),
+                        nota = "",
+                    )
+                }
+        }
+    }
+
+    val descuentoRows = remember(existingJornada?.id) {
+        mutableStateListOf<EditableDescuentoRow>().apply { addAll(defaultDescuentoRows) }
+    }
+
+    var showDatePicker by remember { mutableStateOf(false) }
+    var otherEstadoMenuExpanded by remember { mutableStateOf(false) }
+    var addConceptoMenuExpanded by remember { mutableStateOf(false) }
+    var pendingStateChange by remember { mutableStateOf<Estado?>(null) }
+    var showDiscardConfirm by remember { mutableStateOf(false) }
+    var validationError by remember { mutableStateOf<String?>(null) }
+    var isSaving by remember { mutableStateOf(false) }
+
+    LaunchedEffect(validationError) {
+        if (validationError != null) {
+            scrollState.animateScrollTo(0)
+        }
+    }
+
+    val hasUnsavedChanges = fecha != initialFecha ||
+        estado != initialEstado ||
+        partidosText != initialPartidos ||
+        brutoText != initialBruto ||
+        nota != initialNota ||
+        rolesDetalle != initialRoles ||
+        certeza != initialCerteza ||
+        descuentoRows.toList() != defaultDescuentoRows
+
+    val requestClose: () -> Unit = {
+        if (hasUnsavedChanges && !isSaving) {
+            showDiscardConfirm = true
+        } else {
+            onClose()
+        }
+    }
+
+    BackHandler(enabled = true) {
+        requestClose()
+    }
+
+    val hasManualFinancialInput: () -> Boolean = {
+        val discountsChanged = if (isEditing) {
+            descuentoRows.any { it.enabled }
+        } else {
+            descuentoRows.toList() != defaultDescuentoRows
+        }
+        brutoText.isNotBlank() || partidosText.isNotBlank() || discountsChanged
+    }
+
+    val requestStateChange: (Estado) -> Unit = { target ->
+        if (target != estado) {
+            if (estado == Estado.ARBITRADO && target != Estado.ARBITRADO && hasManualFinancialInput()) {
+                pendingStateChange = target
+            } else {
+                estadoName = target.name
+                if (target != Estado.ARBITRADO) {
+                    brutoText = ""
+                    partidosText = ""
+                    descuentoRows.clear()
+                } else if (!isEditing && descuentoRows.isEmpty()) {
+                    descuentoRows.addAll(defaultDescuentoRows)
+                }
+                validationError = null
+            }
+        }
+    }
+
+    val applyRepeatLast: () -> Unit = {
+        val template = lastArbitratedJornada
+        if (template != null) {
+            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+            estadoName = Estado.ARBITRADO.name
+            partidosText = template.partidosTotal?.let { Validation.formatPartidos(it) }.orEmpty()
+            brutoText = template.bruto?.toString().orEmpty()
+            descuentoRows.clear()
+            for (d in template.descuentos) {
+                descuentoRows.add(
                     EditableDescuentoRow(
                         conceptoId = d.conceptoId,
                         conceptoNombre = d.conceptoNombre,
@@ -129,95 +231,65 @@ fun JornadaEditorScreen(
                     ),
                 )
             }
-        } else {
-            for (c in activeConceptos) {
-                if (c.defaultMonto > 0) {
-                    list.add(
-                        EditableDescuentoRow(
-                            conceptoId = c.id,
-                            conceptoNombre = c.nombre,
-                            enabled = true,
-                            montoText = c.defaultMonto.toString(),
-                            nota = "",
-                        ),
-                    )
-                }
-            }
-        }
-        list
-    }
-
-    var showDatePicker by remember { mutableStateOf(false) }
-    var otherEstadoMenuExpanded by remember { mutableStateOf(false) }
-    var addConceptoMenuExpanded by remember { mutableStateOf(false) }
-    var pendingStateChange by remember { mutableStateOf<Estado?>(null) }
-    var validationError by remember { mutableStateOf<String?>(null) }
-
-    val requestStateChange: (Estado) -> Unit = { target ->
-        if (target == estado) {
-            // No-op when re-selecting the active state.
-        } else if (
-            estado == Estado.ARBITRADO &&
-            target != Estado.ARBITRADO &&
-            (descuentoRows.any { it.enabled } || brutoText.isNotBlank())
-        ) {
-            pendingStateChange = target
-        } else {
-            estado = target
             validationError = null
         }
     }
 
     val submitDraft: () -> Unit = {
-        try {
-            Validation.validateIsoDate(fecha)
-            val parsedPartidos = if (estado == Estado.ARBITRADO) {
-                Validation.parsePartidos(partidosText)
-            } else {
-                null
-            }
-            val parsedBruto = if (estado == Estado.ARBITRADO) {
-                Validation.parseMonto(brutoText, allowNull = true, fieldLabel = "Bruto")
-            } else {
-                null
-            }
-            val parsedDescuentos = if (estado == Estado.ARBITRADO) {
-                descuentoRows
-                    .filter { it.enabled }
-                    .map { row ->
-                        val monto = Validation.parseMonto(
-                            row.montoText,
-                            allowNull = false,
-                            fieldLabel = "Descuento (${row.conceptoNombre})",
-                        )!!
-                        DescuentoDraft(
-                            conceptoId = row.conceptoId,
-                            monto = monto,
-                            nota = row.nota.trim().takeIf { it.isNotEmpty() },
-                        )
-                    }
-            } else {
-                emptyList()
-            }
+        if (!isSaving) {
+            try {
+                Validation.validateIsoDate(fecha)
+                val parsedPartidos = if (estado == Estado.ARBITRADO) {
+                    Validation.parsePartidos(partidosText)
+                } else {
+                    null
+                }
+                val parsedBruto = if (estado == Estado.ARBITRADO) {
+                    Validation.parseMonto(brutoText, allowNull = true, fieldLabel = "Bruto")
+                } else {
+                    null
+                }
+                val parsedDescuentos = if (estado == Estado.ARBITRADO) {
+                    descuentoRows
+                        .filter { it.enabled }
+                        .map { row ->
+                            val monto = Validation.parseMonto(
+                                row.montoText,
+                                allowNull = false,
+                                fieldLabel = "Descuento (${row.conceptoNombre})",
+                            )!!
+                            DescuentoDraft(
+                                conceptoId = row.conceptoId,
+                                monto = monto,
+                                nota = row.nota.trim().takeIf { it.isNotEmpty() },
+                            )
+                        }
+                } else {
+                    emptyList()
+                }
 
-            val draft = Validation.validateJornadaDraft(
-                JornadaDraft(
-                    fecha = fecha.trim(),
-                    estado = estado,
-                    partidosTotal = parsedPartidos,
-                    rolesDetalle = rolesDetalle.trim().takeIf { it.isNotEmpty() },
-                    bruto = parsedBruto,
-                    certeza = certeza,
-                    nota = nota.trim().takeIf { it.isNotEmpty() },
-                    descuentos = parsedDescuentos,
-                ),
-            )
-            validationError = null
-            onSave(existingJornada?.id, draft) { err ->
-                validationError = err
+                val draft = Validation.validateJornadaDraft(
+                    JornadaDraft(
+                        fecha = fecha.trim(),
+                        estado = estado,
+                        partidosTotal = parsedPartidos,
+                        rolesDetalle = rolesDetalle.trim().takeIf { it.isNotEmpty() },
+                        bruto = parsedBruto,
+                        certeza = certeza,
+                        nota = nota.trim().takeIf { it.isNotEmpty() },
+                        descuentos = parsedDescuentos,
+                    ),
+                )
+                validationError = null
+                isSaving = true
+                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                onSave(existingJornada?.id, draft) { err ->
+                    isSaving = false
+                    validationError = err
+                }
+            } catch (e: ValidationException) {
+                validationError = e.message ?: "Revisá los campos ingresados"
             }
-        } catch (e: ValidationException) {
-            validationError = e.message ?: "Revisá los campos ingresados"
         }
     }
 
@@ -228,7 +300,7 @@ fun JornadaEditorScreen(
                     Text(text = if (isEditing) "Editar jornada" else "Nueva jornada")
                 },
                 navigationIcon = {
-                    IconButton(onClick = onClose) {
+                    IconButton(onClick = requestClose) {
                         AppIcon(
                             resId = AppIcons.Back,
                             contentDescription = "Volver",
@@ -236,10 +308,14 @@ fun JornadaEditorScreen(
                     }
                 },
                 actions = {
-                    TextButton(onClick = submitDraft) {
+                    FilledTonalButton(
+                        onClick = submitDraft,
+                        enabled = !isSaving,
+                        modifier = Modifier.padding(end = 8.dp),
+                    ) {
                         Text(
-                            text = "Guardar",
-                            fontWeight = FontWeight.Bold,
+                            text = if (isSaving) "Guardando…" else "Guardar",
+                            fontWeight = FontWeight.SemiBold,
                         )
                     }
                 },
@@ -250,13 +326,14 @@ fun JornadaEditorScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
-                .verticalScroll(rememberScrollState())
+                .imePadding()
+                .verticalScroll(scrollState)
                 .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             if (validationError != null) {
                 Surface(
-                    shape = RoundedCornerShape(10.dp),
+                    shape = RoundedCornerShape(12.dp),
                     color = MaterialTheme.colorScheme.errorContainer,
                     contentColor = MaterialTheme.colorScheme.onErrorContainer,
                     modifier = Modifier.fillMaxWidth(),
@@ -269,7 +346,51 @@ fun JornadaEditorScreen(
                 }
             }
 
-            // Date section
+            if (!isEditing && lastArbitratedJornada != null) {
+                Surface(
+                    onClick = applyRepeatLast,
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.secondaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        AppIcon(
+                            resId = AppIcons.Repeat,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Repetir última jornada",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            val previewSummary = buildList {
+                                lastArbitratedJornada.partidosTotal?.let {
+                                    add("${Validation.formatPartidos(it)} part.")
+                                }
+                                lastArbitratedJornada.neto?.let {
+                                    add("Neto ${UiFormatters.formatMoney(it, preferences.currencySymbol)}")
+                                }
+                            }.joinToString(" · ")
+                            if (previewSummary.isNotEmpty()) {
+                                Text(
+                                    text = previewSummary,
+                                    style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(
                     value = fecha,
@@ -278,6 +399,12 @@ fun JornadaEditorScreen(
                         validationError = null
                     },
                     label = { Text("Fecha (AAAA-MM-DD)") },
+                    supportingText = {
+                        val humanDate = UiFormatters.formatJornadaDateLong(fecha)
+                        if (humanDate != fecha) {
+                            Text(humanDate)
+                        }
+                    },
                     singleLine = true,
                     trailingIcon = {
                         IconButton(onClick = { showDatePicker = true }) {
@@ -290,14 +417,16 @@ fun JornadaEditorScreen(
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    AssistChip(
+                    FilterChip(
+                        selected = fecha == todayIso,
                         onClick = {
                             fecha = todayIso
                             validationError = null
                         },
                         label = { Text("Hoy") },
                     )
-                    AssistChip(
+                    FilterChip(
+                        selected = fecha == yesterdayIso,
                         onClick = {
                             fecha = yesterdayIso
                             validationError = null
@@ -307,7 +436,6 @@ fun JornadaEditorScreen(
                 }
             }
 
-            // Estado section
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
                     text = "Estado",
@@ -317,16 +445,16 @@ fun JornadaEditorScreen(
                 val favoriteList = remember(preferences.favoriteStates) {
                     preferences.favoriteStates.toList()
                 }
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     for (fav in favoriteList) {
                         FilterChip(
                             selected = estado == fav,
                             onClick = { requestStateChange(fav) },
+                            leadingIcon = { EstadoColorDot(estado = fav) },
                             label = { Text(fav.label) },
                         )
                     }
@@ -335,6 +463,11 @@ fun JornadaEditorScreen(
                         FilterChip(
                             selected = isNonFavoriteSelected,
                             onClick = { otherEstadoMenuExpanded = true },
+                            leadingIcon = if (isNonFavoriteSelected) {
+                                { EstadoColorDot(estado = estado) }
+                            } else {
+                                null
+                            },
                             label = {
                                 Text(
                                     text = if (isNonFavoriteSelected) estado.label else "Otro estado…",
@@ -348,6 +481,7 @@ fun JornadaEditorScreen(
                             for (candidate in Estado.entries) {
                                 DropdownMenuItem(
                                     text = { Text(candidate.label) },
+                                    leadingIcon = { EstadoColorDot(estado = candidate) },
                                     onClick = {
                                         otherEstadoMenuExpanded = false
                                         requestStateChange(candidate)
@@ -359,9 +493,8 @@ fun JornadaEditorScreen(
                 }
             }
 
-            // Financial block (ARBITRADO only)
             if (estado == Estado.ARBITRADO) {
-                HorizontalDivider()
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -373,7 +506,7 @@ fun JornadaEditorScreen(
                             validationError = null
                         },
                         label = { Text("Partidos") },
-                        placeholder = { Text("Ej. 2 o 2.5") },
+                        placeholder = { Text("Ej. 2") },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         modifier = Modifier.weight(1f),
@@ -381,7 +514,7 @@ fun JornadaEditorScreen(
                     OutlinedTextField(
                         value = brutoText,
                         onValueChange = { input ->
-                            brutoText = input.filter { it.isDigit() }
+                            brutoText = input.filter { it.isDigit() }.take(MAX_MONTO_DIGITS)
                             validationError = null
                         },
                         label = { Text("Bruto") },
@@ -392,7 +525,6 @@ fun JornadaEditorScreen(
                     )
                 }
 
-                // Descuentos
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -404,8 +536,12 @@ fun JornadaEditorScreen(
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.SemiBold,
                         )
-                        val availableToAdd = activeConceptos.filter { c ->
-                            descuentoRows.none { it.conceptoId == c.id }
+                        val existingIds = remember(existingJornada?.id) {
+                            existingJornada?.descuentos?.map { it.conceptoId }?.toSet().orEmpty()
+                        }
+                        val availableToAdd = conceptos.filter { c ->
+                            (c.activo || c.id in existingIds) &&
+                                descuentoRows.none { it.conceptoId == c.id }
                         }
                         if (availableToAdd.isNotEmpty()) {
                             Box {
@@ -416,7 +552,7 @@ fun JornadaEditorScreen(
                                         modifier = Modifier.size(16.dp),
                                     )
                                     Spacer(modifier = Modifier.width(4.dp))
-                                    Text("Agregar concepto")
+                                    Text("Agregar")
                                 }
                                 DropdownMenu(
                                     expanded = addConceptoMenuExpanded,
@@ -426,7 +562,7 @@ fun JornadaEditorScreen(
                                         DropdownMenuItem(
                                             text = {
                                                 val defaultSuffix = if (concepto.defaultMonto > 0) {
-                                                    " (${concepto.defaultMonto} ${preferences.currencySymbol})"
+                                                    " (${UiFormatters.formatMoney(concepto.defaultMonto, preferences.currencySymbol)})"
                                                 } else {
                                                     ""
                                                 }
@@ -453,17 +589,18 @@ fun JornadaEditorScreen(
 
                     descuentoRows.forEachIndexed { index, row ->
                         Surface(
-                            shape = RoundedCornerShape(10.dp),
-                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                             modifier = Modifier.fillMaxWidth(),
                         ) {
                             Column(
-                                modifier = Modifier.padding(10.dp),
+                                modifier = Modifier.padding(12.dp),
                                 verticalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     Text(
@@ -478,15 +615,6 @@ fun JornadaEditorScreen(
                                             descuentoRows[index] = row.copy(enabled = checked)
                                         },
                                     )
-                                    IconButton(
-                                        onClick = { descuentoRows.removeAt(index) },
-                                    ) {
-                                        AppIcon(
-                                            resId = AppIcons.Close,
-                                            contentDescription = "Quitar concepto",
-                                            modifier = Modifier.size(18.dp),
-                                        )
-                                    }
                                 }
                                 if (row.enabled) {
                                     Row(
@@ -497,7 +625,7 @@ fun JornadaEditorScreen(
                                             value = row.montoText,
                                             onValueChange = { input ->
                                                 descuentoRows[index] = row.copy(
-                                                    montoText = input.filter { it.isDigit() },
+                                                    montoText = input.filter { it.isDigit() }.take(MAX_MONTO_DIGITS),
                                                 )
                                                 validationError = null
                                             },
@@ -505,16 +633,16 @@ fun JornadaEditorScreen(
                                             suffix = { Text(preferences.currencySymbol) },
                                             singleLine = true,
                                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                            modifier = Modifier.weight(1f),
+                                            modifier = Modifier.weight(0.95f),
                                         )
                                         OutlinedTextField(
                                             value = row.nota,
                                             onValueChange = { input ->
                                                 descuentoRows[index] = row.copy(nota = input)
                                             },
-                                            label = { Text("Nota (opcional)") },
+                                            label = { Text("Nota") },
                                             singleLine = true,
-                                            modifier = Modifier.weight(1.3f),
+                                            modifier = Modifier.weight(1.25f),
                                         )
                                     }
                                 }
@@ -523,49 +651,53 @@ fun JornadaEditorScreen(
                     }
                 }
 
-                // Live Neto card
                 val liveBruto = brutoText.toIntOrNull()
                 val liveDescuentos = descuentoRows
                     .filter { it.enabled }
                     .sumOf { it.montoText.toIntOrNull() ?: 0 }
-                val liveNetoText = if (liveBruto != null) {
-                    "${liveBruto - liveDescuentos} ${preferences.currencySymbol}"
-                } else {
-                    "-"
-                }
+                val liveNeto = liveBruto?.let { it - liveDescuentos }
+                val isNegativeNeto = liveNeto != null && liveNeto < 0
+
                 Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.primaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    shape = RoundedCornerShape(14.dp),
+                    color = if (isNegativeNeto) {
+                        MaterialTheme.colorScheme.errorContainer
+                    } else {
+                        MaterialTheme.colorScheme.primaryContainer
+                    },
+                    contentColor = if (isNegativeNeto) {
+                        MaterialTheme.colorScheme.onErrorContainer
+                    } else {
+                        MaterialTheme.colorScheme.onPrimaryContainer
+                    },
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 16.dp, vertical = 12.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Column {
+                        Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = "Resumen neto",
                                 style = MaterialTheme.typography.labelMedium,
                             )
                             Text(
-                                text = "${liveBruto ?: "-"} − $liveDescuentos",
-                                style = MaterialTheme.typography.bodySmall,
+                                text = "${liveBruto?.let { UiFormatters.formatInt(it) } ?: "-"} \u2212 ${UiFormatters.formatInt(liveDescuentos)}",
+                                style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
                             )
                         }
                         Text(
-                            text = liveNetoText,
-                            style = MaterialTheme.typography.titleLarge,
+                            text = liveNeto?.let { UiFormatters.formatMoney(it, preferences.currencySymbol) } ?: "-",
+                            style = MaterialTheme.typography.titleLarge.copy(fontFeatureSettings = "tnum"),
                             fontWeight = FontWeight.Bold,
                         )
                     }
                 }
             }
 
-            // Nota
             OutlinedTextField(
                 value = nota,
                 onValueChange = { nota = it },
@@ -575,13 +707,33 @@ fun JornadaEditorScreen(
                 modifier = Modifier.fillMaxWidth(),
             )
 
-            // Collapsible Avanzado section
+            if (estado != Estado.ARBITRADO) {
+                Button(
+                    onClick = submitDraft,
+                    enabled = !isSaving,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp),
+                ) {
+                    Text(
+                        text = if (isSaving) "Guardando…" else "Guardar como ${estado.label}",
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+            }
+
             TextButton(
                 onClick = { advancedExpanded = !advancedExpanded },
                 modifier = Modifier.align(Alignment.Start),
             ) {
+                AppIcon(
+                    resId = if (advancedExpanded) AppIcons.ExpandLess else AppIcons.ExpandMore,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(modifier = Modifier.width(4.dp))
                 Text(
-                    text = if (advancedExpanded) "Ocultar avanzado" else "Mostrar avanzado",
+                    text = if (advancedExpanded) "Ocultar detalles" else "Más detalles",
                 )
             }
 
@@ -599,11 +751,14 @@ fun JornadaEditorScreen(
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
                         for (option in Certeza.entries) {
                             FilterChip(
                                 selected = certeza == option,
-                                onClick = { certeza = option },
+                                onClick = { certezaName = option.name },
                                 label = { Text(option.label) },
                             )
                         }
@@ -616,43 +771,15 @@ fun JornadaEditorScreen(
     }
 
     if (showDatePicker) {
-        val initialMillis = remember(fecha) {
-            try {
-                Validation.validateIsoDate(fecha)
-                    .atStartOfDay(ZoneOffset.UTC)
-                    .toInstant()
-                    .toEpochMilli()
-            } catch (_: Exception) {
-                LocalDate.now().atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
-            }
-        }
-        val datePickerState = rememberDatePickerState(initialSelectedDateMillis = initialMillis)
-        DatePickerDialog(
-            onDismissRequest = { showDatePicker = false },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        datePickerState.selectedDateMillis?.let { millis ->
-                            fecha = Instant.ofEpochMilli(millis)
-                                .atZone(ZoneOffset.UTC)
-                                .toLocalDate()
-                                .toString()
-                            validationError = null
-                        }
-                        showDatePicker = false
-                    },
-                ) {
-                    Text("Aceptar")
-                }
+        IsoDatePickerDialog(
+            initialIsoDate = fecha,
+            fallbackIsoDate = todayIso,
+            onSelectDate = { picked ->
+                fecha = picked
+                validationError = null
             },
-            dismissButton = {
-                TextButton(onClick = { showDatePicker = false }) {
-                    Text("Cancelar")
-                }
-            },
-        ) {
-            DatePicker(state = datePickerState)
-        }
+            onDismiss = { showDatePicker = false },
+        )
     }
 
     pendingStateChange?.let { nextEstado ->
@@ -662,7 +789,7 @@ fun JornadaEditorScreen(
             confirmLabel = "Confirmar",
             isDestructive = true,
             onConfirm = {
-                estado = nextEstado
+                estadoName = nextEstado.name
                 brutoText = ""
                 partidosText = ""
                 descuentoRows.clear()
@@ -670,6 +797,20 @@ fun JornadaEditorScreen(
                 validationError = null
             },
             onDismiss = { pendingStateChange = null },
+        )
+    }
+
+    if (showDiscardConfirm) {
+        ConfirmDialog(
+            title = "Descartar cambios",
+            message = "Tenés cambios sin guardar en esta jornada. ¿Querés salir igual?",
+            confirmLabel = "Descartar",
+            isDestructive = true,
+            onConfirm = {
+                showDiscardConfirm = false
+                onClose()
+            },
+            onDismiss = { showDiscardConfirm = false },
         )
     }
 }

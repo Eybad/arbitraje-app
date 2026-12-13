@@ -1,25 +1,31 @@
 package dev.eybad.arbitraje.ui.components
 
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.IconButton
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.InputChip
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -27,13 +33,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.eybad.arbitraje.domain.Estado
-import dev.eybad.arbitraje.domain.Validation
-import dev.eybad.arbitraje.domain.ValidationException
 import dev.eybad.arbitraje.ui.state.PeriodFilterMode
+import java.time.LocalDate
 
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun FilterBar(
     periodMode: PeriodFilterMode,
@@ -52,24 +60,22 @@ fun FilterBar(
     onToggleShowNonArbitrated: () -> Unit,
     onClearFilters: () -> Unit,
     modifier: Modifier = Modifier,
+    todayIso: String = LocalDate.now().toString(),
+    onJumpToToday: (() -> Unit)? = null,
 ) {
-    var estadoMenuExpanded by remember { mutableStateOf(false) }
-    var showSearchDialog by remember { mutableStateOf(false) }
+    var showFiltersSheet by remember { mutableStateOf(false) }
     var showRangeDialog by remember { mutableStateOf(false) }
+
+    val activeAttributeCount = (if (estadoFilter != null) 1 else 0) +
+        (if (estadoFilter == null && !showNonArbitrated) 1 else 0)
 
     Column(
         modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            for (mode in PeriodFilterMode.entries) {
-                FilterChip(
+        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+            PeriodFilterMode.entries.forEachIndexed { index, mode ->
+                SegmentedButton(
                     selected = periodMode == mode,
                     onClick = {
                         if (mode == PeriodFilterMode.CUSTOM_RANGE) {
@@ -78,223 +84,262 @@ fun FilterBar(
                             onSelectPeriodMode(mode)
                         }
                     },
-                    label = {
-                        Text(
-                            text = if (mode == PeriodFilterMode.CUSTOM_RANGE && periodMode == mode) {
-                                periodDisplayLabel
-                            } else {
-                                mode.label
-                            },
-                        )
-                    },
-                )
-            }
-
-            Box {
-                FilterChip(
-                    selected = estadoFilter != null,
-                    onClick = { estadoMenuExpanded = true },
-                    label = { Text(estadoFilter?.label ?: "Estado: Todos") },
-                )
-                DropdownMenu(
-                    expanded = estadoMenuExpanded,
-                    onDismissRequest = { estadoMenuExpanded = false },
+                    shape = SegmentedButtonDefaults.itemShape(
+                        index = index,
+                        count = PeriodFilterMode.entries.size,
+                    ),
+                    icon = {},
                 ) {
-                    DropdownMenuItem(
-                        text = { Text("Todos los estados") },
-                        onClick = {
-                            estadoMenuExpanded = false
-                            onSelectEstado(null)
+                    Text(
+                        text = mode.label,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            when (periodMode) {
+                PeriodFilterMode.CURRENT_MONTH, PeriodFilterMode.CURRENT_YEAR -> {
+                    PeriodStepper(
+                        label = periodDisplayLabel,
+                        onPrevious = { onStepPeriod(-1) },
+                        onNext = { onStepPeriod(1) },
+                        onJumpToToday = onJumpToToday,
+                    )
+                }
+                PeriodFilterMode.CUSTOM_RANGE -> {
+                    AssistChip(
+                        onClick = { showRangeDialog = true },
+                        leadingIcon = {
+                            AppIcon(
+                                resId = AppIcons.Calendar,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp),
+                            )
+                        },
+                        label = {
+                            Text(
+                                text = periodDisplayLabel,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                         },
                     )
-                    for (estado in Estado.entries) {
-                        DropdownMenuItem(
-                            text = { Text(estado.label) },
-                            onClick = {
-                                estadoMenuExpanded = false
-                                onSelectEstado(estado)
-                            },
-                        )
-                    }
+                }
+                PeriodFilterMode.ALL -> {
+                    Text(
+                        text = "Histórico completo",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
             }
 
             FilterChip(
-                selected = notaQuery.isNotBlank(),
-                onClick = { showSearchDialog = true },
+                selected = activeAttributeCount > 0,
+                onClick = { showFiltersSheet = true },
                 leadingIcon = {
                     AppIcon(
-                        resId = AppIcons.Search,
+                        resId = AppIcons.Filter,
                         contentDescription = null,
                         modifier = Modifier.size(16.dp),
                     )
                 },
                 label = {
                     Text(
-                        text = if (notaQuery.isNotBlank()) "Nota: $notaQuery" else "Buscar nota",
+                        text = if (activeAttributeCount > 0) {
+                            "Filtros ($activeAttributeCount)"
+                        } else {
+                            "Filtros"
+                        },
+                        maxLines = 1,
                     )
                 },
             )
-
-            if (estadoFilter == null) {
-                FilterChip(
-                    selected = !showNonArbitrated,
-                    onClick = onToggleShowNonArbitrated,
-                    label = { Text("Solo arbitrados") },
-                )
-            }
-
-            if (hasActiveSecondaryFilters) {
-                AssistChip(
-                    onClick = onClearFilters,
-                    leadingIcon = {
-                        AppIcon(
-                            resId = AppIcons.Close,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp),
-                        )
-                    },
-                    label = { Text("Limpiar") },
-                )
-            }
         }
 
-        if (periodMode == PeriodFilterMode.CURRENT_MONTH || periodMode == PeriodFilterMode.CURRENT_YEAR) {
-            Row(
+        if (notaQuery.isNotBlank() || estadoFilter != null || !showNonArbitrated) {
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.Center,
-                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                IconButton(onClick = { onStepPeriod(-1) }) {
-                    AppIcon(
-                        resId = AppIcons.ChevronLeft,
-                        contentDescription = "Período anterior",
+                if (notaQuery.isNotBlank()) {
+                    InputChip(
+                        selected = true,
+                        onClick = { onSetNotaQuery("") },
+                        label = {
+                            Text(
+                                text = "Nota: $notaQuery",
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        },
+                        trailingIcon = {
+                            AppIcon(
+                                resId = AppIcons.Close,
+                                contentDescription = "Quitar búsqueda",
+                                modifier = Modifier.size(16.dp),
+                            )
+                        },
                     )
                 }
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = periodDisplayLabel,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                IconButton(onClick = { onStepPeriod(1) }) {
-                    AppIcon(
-                        resId = AppIcons.ChevronRight,
-                        contentDescription = "Período siguiente",
+                if (estadoFilter != null) {
+                    InputChip(
+                        selected = true,
+                        onClick = { onSelectEstado(null) },
+                        leadingIcon = { EstadoColorDot(estado = estadoFilter) },
+                        label = { Text(estadoFilter.label, maxLines = 1) },
+                        trailingIcon = {
+                            AppIcon(
+                                resId = AppIcons.Close,
+                                contentDescription = "Quitar filtro de estado",
+                                modifier = Modifier.size(16.dp),
+                            )
+                        },
+                    )
+                }
+                if (estadoFilter == null && !showNonArbitrated) {
+                    InputChip(
+                        selected = true,
+                        onClick = onToggleShowNonArbitrated,
+                        label = { Text("Solo arbitrados", maxLines = 1) },
+                        trailingIcon = {
+                            AppIcon(
+                                resId = AppIcons.Close,
+                                contentDescription = "Mostrar todos los estados",
+                                modifier = Modifier.size(16.dp),
+                            )
+                        },
+                    )
+                }
+                if (hasActiveSecondaryFilters) {
+                    AssistChip(
+                        onClick = onClearFilters,
+                        label = { Text("Limpiar") },
                     )
                 }
             }
         }
     }
 
-    if (showSearchDialog) {
-        var draftQuery by remember(notaQuery) { mutableStateOf(notaQuery) }
-        AlertDialog(
-            onDismissRequest = { showSearchDialog = false },
-            title = { Text("Buscar en nota") },
-            text = {
-                OutlinedTextField(
-                    value = draftQuery,
-                    onValueChange = { draftQuery = it },
-                    label = { Text("Texto a buscar") },
-                    singleLine = true,
+    if (showFiltersSheet) {
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { showFiltersSheet = false },
+            sheetState = sheetState,
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp)
+                    .navigationBarsPadding(),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                Row(
                     modifier = Modifier.fillMaxWidth(),
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        onSetNotaQuery(draftQuery.trim())
-                        showSearchDialog = false
-                    },
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text("Aplicar")
+                    Text(
+                        text = "Filtros de jornadas",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    if (estadoFilter != null || !showNonArbitrated || notaQuery.isNotBlank()) {
+                        TextButton(onClick = onClearFilters) {
+                            Text("Limpiar")
+                        }
+                    }
                 }
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = {
-                        onSetNotaQuery("")
-                        showSearchDialog = false
-                    },
+
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Estado",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        FilterChip(
+                            selected = estadoFilter == null,
+                            onClick = { onSelectEstado(null) },
+                            label = { Text("Todos") },
+                        )
+                        for (estado in Estado.entries) {
+                            FilterChip(
+                                selected = estadoFilter == estado,
+                                onClick = {
+                                    onSelectEstado(if (estadoFilter == estado) null else estado)
+                                },
+                                leadingIcon = { EstadoColorDot(estado = estado) },
+                                label = { Text(estado.label) },
+                            )
+                        }
+                    }
+                }
+
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(
+                            enabled = estadoFilter == null,
+                            role = Role.Switch,
+                            onClick = onToggleShowNonArbitrated,
+                        )
+                        .padding(vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text("Limpiar")
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Solo jornadas arbitradas",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Medium,
+                            color = if (estadoFilter == null) {
+                                MaterialTheme.colorScheme.onSurface
+                            } else {
+                                MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f)
+                            },
+                        )
+                        Text(
+                            text = "Oculta lluvia, descanso, no designado y otros",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Switch(
+                        checked = !showNonArbitrated,
+                        enabled = estadoFilter == null,
+                        onCheckedChange = { onToggleShowNonArbitrated() },
+                    )
                 }
-            },
-        )
+
+                Spacer(modifier = Modifier.height(16.dp))
+            }
+        }
     }
 
     if (showRangeDialog) {
-        var fromText by remember(customFrom) { mutableStateOf(customFrom.orEmpty()) }
-        var toText by remember(customTo) { mutableStateOf(customTo.orEmpty()) }
-        var errorMessage by remember { mutableStateOf<String?>(null) }
-
-        AlertDialog(
-            onDismissRequest = { showRangeDialog = false },
-            title = { Text("Rango de fechas") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
-                        value = fromText,
-                        onValueChange = {
-                            fromText = it
-                            errorMessage = null
-                        },
-                        label = { Text("Desde (AAAA-MM-DD)") },
-                        placeholder = { Text("2026-01-01") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    OutlinedTextField(
-                        value = toText,
-                        onValueChange = {
-                            toText = it
-                            errorMessage = null
-                        },
-                        label = { Text("Hasta (AAAA-MM-DD)") },
-                        placeholder = { Text("2026-12-31") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    if (errorMessage != null) {
-                        Text(
-                            text = errorMessage!!,
-                            color = MaterialTheme.colorScheme.error,
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                    }
-                }
+        DateRangeDialog(
+            initialFrom = customFrom,
+            initialTo = customTo,
+            fallbackIsoDate = todayIso,
+            onApply = { from, to ->
+                onSetCustomRange(from, to)
+                showRangeDialog = false
             },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        try {
-                            val cleanFrom = fromText.trim().takeIf { it.isNotEmpty() }?.also {
-                                Validation.validateIsoDate(it)
-                            }
-                            val cleanTo = toText.trim().takeIf { it.isNotEmpty() }?.also {
-                                Validation.validateIsoDate(it)
-                            }
-                            if (cleanFrom != null && cleanTo != null && cleanFrom > cleanTo) {
-                                errorMessage = "La fecha inicial no puede ser posterior a la final"
-                                return@TextButton
-                            }
-                            onSetCustomRange(cleanFrom, cleanTo)
-                            showRangeDialog = false
-                        } catch (e: ValidationException) {
-                            errorMessage = e.message ?: "Formato de fecha inválido"
-                        }
-                    },
-                ) {
-                    Text("Aplicar")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showRangeDialog = false }) {
-                    Text("Cancelar")
-                }
-            },
+            onDismiss = { showRangeDialog = false },
         )
     }
 }
