@@ -14,18 +14,19 @@ import dev.eybad.arbitraje.data.io.JsonCodec
 import dev.eybad.arbitraje.data.io.MarkdownExporter
 import dev.eybad.arbitraje.data.io.XlsxExporter
 import dev.eybad.arbitraje.data.prefs.AppPalette
-import dev.eybad.arbitraje.data.prefs.AppPreferences
 import dev.eybad.arbitraje.data.prefs.AppTab
 import dev.eybad.arbitraje.data.prefs.ListDensity
 import dev.eybad.arbitraje.data.prefs.PreferencesRepository
 import dev.eybad.arbitraje.data.prefs.StartupFilter
 import dev.eybad.arbitraje.data.prefs.StartupTab
-import dev.eybad.arbitraje.data.prefs.TabLayoutMode
 import dev.eybad.arbitraje.data.prefs.ThemeMode
 import dev.eybad.arbitraje.domain.Estado
 import dev.eybad.arbitraje.domain.Jornada
 import dev.eybad.arbitraje.domain.JornadaDraft
+import dev.eybad.arbitraje.domain.JornadaFilter
 import dev.eybad.arbitraje.domain.StatsCalculator
+import dev.eybad.arbitraje.domain.StatsSnapshot
+import dev.eybad.arbitraje.domain.StatsSummary
 import dev.eybad.arbitraje.domain.ValidationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -47,6 +48,7 @@ import java.nio.charset.StandardCharsets
 import java.time.Clock
 import java.time.LocalDate
 import java.time.YearMonth
+import kotlin.math.roundToInt
 
 class MainViewModel(
     private val repository: ArbitrajeRepository,
@@ -82,10 +84,7 @@ class MainViewModel(
         scope.launch {
             preferencesRepository.preferences.collect { prefs ->
                 _uiState.update { current ->
-                    current.copy(
-                        preferences = prefs,
-                        activeTab = resolveValidTab(current.activeTab, prefs),
-                    )
+                    current.copy(preferences = prefs)
                 }
             }
         }
@@ -98,15 +97,42 @@ class MainViewModel(
     fun yesterdayIso(): String = LocalDate.now(clock).minusDays(1).toString()
 
     fun selectTab(tab: AppTab) {
+        _uiState.update { it.copy(activeTab = tab) }
+    }
+
+    fun openSettings() {
+        _uiState.update { it.copy(settingsDestination = SettingsDestination.ROOT) }
+    }
+
+    fun navigateSettings(destination: SettingsDestination) {
+        _uiState.update { it.copy(settingsDestination = destination) }
+    }
+
+    fun closeSettings() {
+        _uiState.update { it.copy(settingsDestination = null) }
+    }
+
+    fun openConceptos() {
+        _uiState.update { it.copy(settingsDestination = SettingsDestination.CONCEPTOS) }
+    }
+
+    fun closeConceptos() {
         _uiState.update { state ->
-            state.copy(activeTab = resolveValidTab(tab, state.preferences))
+            val next = if (state.settingsDestination == SettingsDestination.CONCEPTOS) {
+                SettingsDestination.ROOT
+            } else {
+                state.settingsDestination
+            }
+            state.copy(settingsDestination = next)
         }
     }
 
     fun handleBack(): Boolean {
         val state = _uiState.value
         if (state.pendingImportPreview != null) {
-            dismissImportPreview()
+            if (!state.isImportBusy) {
+                dismissImportPreview()
+            }
             return true
         }
         if (state.detailJornadaId != null) {
@@ -117,8 +143,10 @@ class MainViewModel(
             closeEditor()
             return true
         }
-        if (state.showConceptosScreen) {
-            closeConceptos()
+        val settingsDest = state.settingsDestination
+        if (settingsDest != null) {
+            val nextDest = if (settingsDest == SettingsDestination.ROOT) null else SettingsDestination.ROOT
+            _uiState.update { it.copy(settingsDestination = nextDest) }
             return true
         }
         val homeTab = mapStartupTab(state.preferences.startupTab)
@@ -130,12 +158,17 @@ class MainViewModel(
     }
 
     fun setPeriodMode(mode: PeriodFilterMode) {
+        if (_uiState.value.periodMode == mode) return
         _uiState.update { it.copy(periodMode = mode) }
         reloadJornadasAndStats()
     }
 
     fun stepPeriod(delta: Int) {
         if (delta == 0) return
+        val currentMode = _uiState.value.periodMode
+        if (currentMode != PeriodFilterMode.CURRENT_MONTH && currentMode != PeriodFilterMode.CURRENT_YEAR) {
+            return
+        }
         _uiState.update { state ->
             when (state.periodMode) {
                 PeriodFilterMode.CURRENT_MONTH -> {
@@ -148,6 +181,21 @@ class MainViewModel(
                 }
                 PeriodFilterMode.CUSTOM_RANGE, PeriodFilterMode.ALL -> state
             }
+        }
+        reloadJornadasAndStats()
+    }
+
+    fun jumpToToday() {
+        val today = LocalDate.now(clock)
+        val current = _uiState.value
+        if (current.selectedYear == today.year && current.selectedMonth == today.monthValue) {
+            return
+        }
+        _uiState.update {
+            it.copy(
+                selectedYear = today.year,
+                selectedMonth = today.monthValue,
+            )
         }
         reloadJornadasAndStats()
     }
@@ -174,6 +222,7 @@ class MainViewModel(
     }
 
     fun setNotaQuery(query: String) {
+        if (_uiState.value.notaQuery == query) return
         _uiState.update { it.copy(notaQuery = query) }
         reloadJornadasAndStats()
     }
@@ -202,7 +251,7 @@ class MainViewModel(
                 customTo = null,
                 estadoFilter = null,
                 notaQuery = "",
-                showNonArbitrated = true,
+                showNonArbitrated = state.preferences.showNonArbitratedDefault,
             )
         }
         reloadJornadasAndStats()
@@ -239,15 +288,17 @@ class MainViewModel(
     }
 
     fun findJornadaForEditor(jornadaId: Long): Jornada? {
-        val cached = _uiState.value.jornadas.firstOrNull { it.id == jornadaId }
-            ?: _uiState.value.stats.mejoresJornadas.firstOrNull { it.id == jornadaId }
+        val state = _uiState.value
+        val cached = state.jornadas.firstOrNull { it.id == jornadaId }
+            ?: state.periodJornadas.firstOrNull { it.id == jornadaId }
+            ?: state.stats.mejoresJornadas.firstOrNull { it.id == jornadaId }
         return cached ?: repository.getJornadaById(jornadaId)
     }
 
     fun saveJornada(
         editId: Long?,
         draft: JornadaDraft,
-        onError: (String) -> Unit = {},
+        onError: ((String) -> Unit)? = null,
     ) {
         scope.launch {
             try {
@@ -268,12 +319,10 @@ class MainViewModel(
                 reloadAll()
             } catch (e: ValidationException) {
                 val msg = e.message ?: "Datos inválidos"
-                onError(msg)
-                showMessage(msg)
-            } catch (e: IllegalArgumentException) {
+                if (onError != null) onError(msg) else showMessage(msg)
+            } catch (e: Exception) {
                 val msg = e.message ?: "No se pudo guardar la jornada"
-                onError(msg)
-                showMessage(msg)
+                if (onError != null) onError(msg) else showMessage(msg)
             }
         }
     }
@@ -302,34 +351,26 @@ class MainViewModel(
         }
     }
 
-    fun openConceptos() {
-        _uiState.update { it.copy(showConceptosScreen = true) }
-    }
-
-    fun closeConceptos() {
-        _uiState.update { it.copy(showConceptosScreen = false) }
-    }
-
     fun createConcepto(
         nombre: String,
         defaultMonto: Int,
         aliases: String?,
-        onError: (String) -> Unit = {},
+        onSuccess: () -> Unit = {},
+        onError: ((String) -> Unit)? = null,
     ) {
         scope.launch {
             try {
                 withContext(ioDispatcher) {
                     repository.createConcepto(nombre, defaultMonto, aliases)
                 }
+                onSuccess()
                 reloadConceptosAndData("Concepto creado")
             } catch (e: ValidationException) {
                 val msg = e.message ?: "Datos de concepto inválidos"
-                onError(msg)
-                showMessage(msg)
+                if (onError != null) onError(msg) else showMessage(msg)
             } catch (e: Exception) {
                 val msg = e.message ?: "No se pudo crear el concepto"
-                onError(msg)
-                showMessage(msg)
+                if (onError != null) onError(msg) else showMessage(msg)
             }
         }
     }
@@ -340,22 +381,22 @@ class MainViewModel(
         defaultMonto: Int,
         activo: Boolean,
         aliases: String?,
-        onError: (String) -> Unit = {},
+        onSuccess: () -> Unit = {},
+        onError: ((String) -> Unit)? = null,
     ) {
         scope.launch {
             try {
                 withContext(ioDispatcher) {
                     repository.updateConcepto(id, nombre, defaultMonto, activo, aliases)
                 }
+                onSuccess()
                 reloadConceptosAndData("Concepto actualizado")
             } catch (e: ValidationException) {
                 val msg = e.message ?: "Datos de concepto inválidos"
-                onError(msg)
-                showMessage(msg)
+                if (onError != null) onError(msg) else showMessage(msg)
             } catch (e: Exception) {
                 val msg = e.message ?: "No se pudo actualizar el concepto"
-                onError(msg)
-                showMessage(msg)
+                if (onError != null) onError(msg) else showMessage(msg)
             }
         }
     }
@@ -381,6 +422,7 @@ class MainViewModel(
 
     fun updateCurrencySymbol(raw: String): Boolean = try {
         preferencesRepository.setCurrencySymbol(raw)
+        showMessage("Moneda actualizada")
         true
     } catch (e: ValidationException) {
         showMessage(e.message ?: "Símbolo de moneda inválido")
@@ -388,17 +430,6 @@ class MainViewModel(
     }
 
     fun updateListDensity(density: ListDensity) = preferencesRepository.setListDensity(density)
-
-    fun updateTabLayout(layout: TabLayoutMode) = preferencesRepository.setTabLayout(layout)
-
-    fun moveTabOrder(index: Int, delta: Int) {
-        val current = _uiState.value.preferences.tabOrder.toMutableList()
-        val target = index + delta
-        if (index !in current.indices || target !in current.indices) return
-        val item = current.removeAt(index)
-        current.add(target, item)
-        preferencesRepository.setTabOrder(current)
-    }
 
     fun updateStartupTab(tab: StartupTab) = preferencesRepository.setStartupTab(tab)
 
@@ -426,7 +457,12 @@ class MainViewModel(
 
     fun updateShowNonArbitratedDefault(show: Boolean) {
         preferencesRepository.setShowNonArbitratedDefault(show)
-        _uiState.update { it.copy(showNonArbitrated = show) }
+        _uiState.update { state ->
+            state.copy(
+                showNonArbitrated = show,
+                estadoFilter = if (!show && state.estadoFilter != Estado.ARBITRADO) null else state.estadoFilter,
+            )
+        }
         reloadJornadasAndStats()
     }
 
@@ -446,23 +482,43 @@ class MainViewModel(
                         }
                     }
                 }
-                _uiState.update { it.copy(pendingImportPreview = preview) }
+                _uiState.update { it.copy(pendingImportPreview = preview, isImportBusy = false) }
             } catch (e: Exception) {
                 showMessage(e.message ?: "No se pudo analizar el archivo")
             }
         }
     }
 
+    fun previewLocalBackup(backupFile: File) {
+        scope.launch {
+            try {
+                val preview = withContext(ioDispatcher) {
+                    FileInputStream(backupFile).use { stream ->
+                        importCoordinator.previewDatabase(backupFile.name, stream)
+                    }
+                }
+                _uiState.update { it.copy(pendingImportPreview = preview, isImportBusy = false) }
+            } catch (e: Exception) {
+                showMessage(e.message ?: "No se pudo leer el respaldo local")
+            }
+        }
+    }
+
     fun dismissImportPreview() {
         val current = _uiState.value.pendingImportPreview
+        _uiState.update { it.copy(pendingImportPreview = null, isImportBusy = false) }
         if (current is ImportPreview.DatabasePreview) {
-            current.details.tempFile.delete()
+            scope.launch(ioDispatcher) {
+                current.details.tempFile.delete()
+            }
         }
-        _uiState.update { it.copy(pendingImportPreview = null) }
     }
 
     fun confirmBundleImport(mode: ImportMode) {
-        val preview = _uiState.value.pendingImportPreview as? ImportPreview.BundlePreview ?: return
+        val state = _uiState.value
+        if (state.isImportBusy) return
+        val preview = state.pendingImportPreview as? ImportPreview.BundlePreview ?: return
+        _uiState.update { it.copy(isImportBusy = true) }
         scope.launch {
             try {
                 val result = withContext(ioDispatcher) {
@@ -471,19 +527,24 @@ class MainViewModel(
                 _uiState.update {
                     it.copy(
                         pendingImportPreview = null,
+                        isImportBusy = false,
                         snackbarMessage = "Importadas ${result.insertedJornadas} jornadas" +
                             if (result.skippedDuplicates > 0) " (${result.skippedDuplicates} duplicadas omitidas)" else "",
                     )
                 }
                 reloadAll()
             } catch (e: Exception) {
+                _uiState.update { it.copy(isImportBusy = false) }
                 showMessage(e.message ?: "Error al importar datos")
             }
         }
     }
 
     fun confirmDatabaseRestore() {
-        val preview = _uiState.value.pendingImportPreview as? ImportPreview.DatabasePreview ?: return
+        val state = _uiState.value
+        if (state.isImportBusy) return
+        val preview = state.pendingImportPreview as? ImportPreview.DatabasePreview ?: return
+        _uiState.update { it.copy(isImportBusy = true) }
         scope.launch {
             try {
                 withContext(ioDispatcher) {
@@ -492,6 +553,7 @@ class MainViewModel(
                 _uiState.update {
                     it.copy(
                         pendingImportPreview = null,
+                        isImportBusy = false,
                         detailJornadaId = null,
                         editorTarget = null,
                         snackbarMessage = "Base de datos restaurada (respaldo local creado)",
@@ -499,6 +561,7 @@ class MainViewModel(
                 }
                 reloadAll()
             } catch (e: Exception) {
+                _uiState.update { it.copy(isImportBusy = false) }
                 showMessage(e.message ?: "Error al restaurar la base de datos")
             }
         }
@@ -532,6 +595,17 @@ class MainViewModel(
             val backups = withContext(ioDispatcher) { backupManager.listLocalBackups() }
             _uiState.update { it.copy(localBackups = backups) }
         }
+    }
+
+    fun buildCurrentPeriodExportRequest(): ExportRequest {
+        val state = _uiState.value
+        val filter = state.periodFilter
+        return ExportRequest(
+            filter = filter,
+            prefijo = null,
+            etiquetaPeriodo = ExportNaming.suggestPeriodLabel(filter),
+            currencySymbol = state.preferences.currencySymbol,
+        )
     }
 
     suspend fun generateExportBytes(
@@ -609,23 +683,29 @@ class MainViewModel(
     fun reloadAll() {
         reloadJob?.cancel()
         reloadJob = scope.launch {
-            val filter = _uiState.value.activeFilter
+            val state = _uiState.value
             val loaded = withContext(ioDispatcher) {
-                val jornadasDesc = repository.listJornadas(filter, ascending = false)
-                val stats = StatsCalculator.compute(jornadasDesc)
+                val data = loadFilteredData(state)
                 val conceptos = repository.listConceptos(onlyActive = false)
                 val totalCount = repository.countAllJornadas()
                 val backups = backupManager.listLocalBackups()
-                LoadedSnapshot(jornadasDesc, stats, conceptos, totalCount, backups)
+                val lastArbitrated = repository
+                    .listJornadas(JornadaFilter(estado = Estado.ARBITRADO), ascending = false)
+                    .firstOrNull()
+                LoadedSnapshot(data, conceptos, totalCount, backups, lastArbitrated)
             }
             _uiState.update {
                 it.copy(
                     isLoading = false,
-                    jornadas = loaded.jornadas,
-                    stats = loaded.stats,
+                    jornadas = loaded.data.jornadas,
+                    jornadasSummary = loaded.data.jornadasSummary,
+                    periodJornadas = loaded.data.periodJornadas,
+                    stats = loaded.data.stats,
+                    sixMonthAverageNeto = loaded.data.sixMonthAverageNeto,
                     conceptos = loaded.conceptos,
                     totalJornadasInDb = loaded.totalCount,
                     localBackups = loaded.backups,
+                    lastArbitratedJornada = loaded.lastArbitrated,
                 )
             }
         }
@@ -638,37 +718,88 @@ class MainViewModel(
     private fun reloadJornadasAndStats() {
         reloadJob?.cancel()
         reloadJob = scope.launch {
-            val filter = _uiState.value.activeFilter
-            val (jornadasDesc, stats) = withContext(ioDispatcher) {
-                val list = repository.listJornadas(filter, ascending = false)
-                list to StatsCalculator.compute(list)
-            }
+            val state = _uiState.value
+            val data = withContext(ioDispatcher) { loadFilteredData(state) }
             _uiState.update {
                 it.copy(
                     isLoading = false,
-                    jornadas = jornadasDesc,
-                    stats = stats,
+                    jornadas = data.jornadas,
+                    jornadasSummary = data.jornadasSummary,
+                    periodJornadas = data.periodJornadas,
+                    stats = data.stats,
+                    sixMonthAverageNeto = data.sixMonthAverageNeto,
                 )
             }
         }
     }
 
     private fun reloadConceptosAndData(message: String?) {
-        scope.launch {
-            val filter = _uiState.value.activeFilter
-            val (jornadasDesc, stats, conceptos) = withContext(ioDispatcher) {
-                val list = repository.listJornadas(filter, ascending = false)
-                Triple(list, StatsCalculator.compute(list), repository.listConceptos(onlyActive = false))
+        reloadJob?.cancel()
+        reloadJob = scope.launch {
+            val state = _uiState.value
+            val (data, conceptos, lastArbitrated) = withContext(ioDispatcher) {
+                val loadedData = loadFilteredData(state)
+                val conceptosList = repository.listConceptos(onlyActive = false)
+                val lastArb = repository
+                    .listJornadas(JornadaFilter(estado = Estado.ARBITRADO), ascending = false)
+                    .firstOrNull()
+                Triple(loadedData, conceptosList, lastArb)
             }
             _uiState.update {
                 it.copy(
-                    jornadas = jornadasDesc,
-                    stats = stats,
+                    jornadas = data.jornadas,
+                    jornadasSummary = data.jornadasSummary,
+                    periodJornadas = data.periodJornadas,
+                    stats = data.stats,
+                    sixMonthAverageNeto = data.sixMonthAverageNeto,
                     conceptos = conceptos,
+                    lastArbitratedJornada = lastArbitrated,
                     snackbarMessage = message ?: it.snackbarMessage,
                 )
             }
         }
+    }
+
+    private fun loadFilteredData(state: MainUiState): FilteredData {
+        val activeFilter = state.activeFilter
+        val periodFilter = state.periodFilter
+        val jornadasDesc = repository.listJornadas(activeFilter, ascending = false)
+        val jornadasSummary = StatsCalculator.summarize(StatsCalculator.filterValidMonetary(jornadasDesc))
+        val periodJornadas = if (activeFilter == periodFilter) {
+            jornadasDesc
+        } else {
+            repository.listJornadas(periodFilter, ascending = false)
+        }
+        val stats = StatsCalculator.compute(periodJornadas)
+        val sixMonthAvg = if (state.periodMode == PeriodFilterMode.CURRENT_MONTH) {
+            computeSixMonthAverageNeto(state.selectedYear, state.selectedMonth)
+        } else {
+            null
+        }
+        return FilteredData(
+            jornadas = jornadasDesc,
+            jornadasSummary = jornadasSummary,
+            periodJornadas = periodJornadas,
+            stats = stats,
+            sixMonthAverageNeto = sixMonthAvg,
+        )
+    }
+
+    private fun computeSixMonthAverageNeto(year: Int, month: Int): Int? {
+        val selectedYm = YearMonth.of(year, month)
+        val fromYm = selectedYm.minusMonths(6)
+        val toYm = selectedYm.minusMonths(1)
+        val history = repository.listJornadas(
+            JornadaFilter(
+                fechaDesde = fromYm.atDay(1).toString(),
+                fechaHasta = toYm.atEndOfMonth().toString(),
+                estado = Estado.ARBITRADO,
+            ),
+            ascending = true,
+        )
+        val monthly = StatsCalculator.byMonth(StatsCalculator.filterValidMonetary(history))
+        if (monthly.isEmpty()) return null
+        return (monthly.sumOf { it.neto }.toDouble() / monthly.size.toDouble()).roundToInt()
     }
 
     private fun mapStartupTab(tab: StartupTab): AppTab = when (tab) {
@@ -682,21 +813,19 @@ class MainViewModel(
         StartupFilter.ALL -> PeriodFilterMode.ALL
     }
 
-    private fun resolveValidTab(tab: AppTab, prefs: AppPreferences): AppTab {
-        val allowed = prefs.tabOrder
-        if (tab in allowed) return tab
-        return when {
-            tab == AppTab.DATA_SETTINGS && AppTab.SETTINGS in allowed -> AppTab.SETTINGS
-            (tab == AppTab.DATA || tab == AppTab.SETTINGS) && AppTab.DATA_SETTINGS in allowed -> AppTab.DATA_SETTINGS
-            else -> allowed.firstOrNull() ?: AppTab.JORNADAS
-        }
-    }
+    private data class FilteredData(
+        val jornadas: List<Jornada>,
+        val jornadasSummary: StatsSummary,
+        val periodJornadas: List<Jornada>,
+        val stats: StatsSnapshot,
+        val sixMonthAverageNeto: Int?,
+    )
 
     private data class LoadedSnapshot(
-        val jornadas: List<Jornada>,
-        val stats: dev.eybad.arbitraje.domain.StatsSnapshot,
+        val data: FilteredData,
         val conceptos: List<dev.eybad.arbitraje.domain.ConceptoDescuento>,
         val totalCount: Int,
         val backups: List<dev.eybad.arbitraje.data.db.LocalBackupInfo>,
+        val lastArbitrated: Jornada?,
     )
 }

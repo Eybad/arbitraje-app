@@ -8,10 +8,10 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
-enum class ThemeMode {
-    SYSTEM,
-    LIGHT,
-    DARK,
+enum class ThemeMode(val label: String) {
+    SYSTEM("Sistema"),
+    LIGHT("Claro"),
+    DARK("Oscuro"),
 }
 
 enum class AppPalette(val label: String) {
@@ -21,34 +21,25 @@ enum class AppPalette(val label: String) {
     AMBER("Ámbar"),
 }
 
-enum class ListDensity {
-    CARDS,
-    COMPACT,
-}
-
-enum class TabLayoutMode {
-    THREE_TABS,
-    FOUR_TABS,
-    SINGLE_SCREEN,
+enum class ListDensity(val label: String) {
+    CARDS("Tarjetas"),
+    COMPACT("Compacta"),
 }
 
 enum class AppTab(val label: String) {
     JORNADAS("Jornadas"),
     STATS("Estadísticas"),
-    DATA_SETTINGS("Datos y Ajustes"),
-    DATA("Datos"),
-    SETTINGS("Ajustes"),
 }
 
-enum class StartupTab {
-    JORNADAS,
-    STATS,
+enum class StartupTab(val label: String) {
+    JORNADAS("Jornadas"),
+    STATS("Estadísticas"),
 }
 
-enum class StartupFilter {
-    CURRENT_MONTH,
-    CURRENT_YEAR,
-    ALL,
+enum class StartupFilter(val label: String) {
+    CURRENT_MONTH("Mes actual"),
+    CURRENT_YEAR("Año actual"),
+    ALL("Todo"),
 }
 
 data class AppPreferences(
@@ -57,8 +48,6 @@ data class AppPreferences(
     val palette: AppPalette = AppPalette.EMERALD,
     val currencySymbol: String = DEFAULT_CURRENCY_SYMBOL,
     val listDensity: ListDensity = ListDensity.CARDS,
-    val tabLayout: TabLayoutMode = TabLayoutMode.THREE_TABS,
-    val tabOrder: List<AppTab> = defaultTabOrderFor(TabLayoutMode.THREE_TABS),
     val startupTab: StartupTab = StartupTab.JORNADAS,
     val startupFilter: StartupFilter = StartupFilter.CURRENT_MONTH,
     val favoriteStates: Set<Estado> = DEFAULT_FAVORITE_STATES,
@@ -74,25 +63,6 @@ data class AppPreferences(
             Estado.LLUVIA,
             Estado.DESCANSO,
         )
-
-        fun defaultTabOrderFor(layout: TabLayoutMode): List<AppTab> = when (layout) {
-            TabLayoutMode.THREE_TABS -> listOf(
-                AppTab.JORNADAS,
-                AppTab.STATS,
-                AppTab.DATA_SETTINGS,
-            )
-            TabLayoutMode.FOUR_TABS -> listOf(
-                AppTab.JORNADAS,
-                AppTab.STATS,
-                AppTab.DATA,
-                AppTab.SETTINGS,
-            )
-            TabLayoutMode.SINGLE_SCREEN -> listOf(
-                AppTab.JORNADAS,
-                AppTab.STATS,
-                AppTab.DATA_SETTINGS,
-            )
-        }
     }
 }
 
@@ -134,26 +104,6 @@ class PreferencesRepository(context: Context) {
         _preferences.value = _preferences.value.copy(listDensity = density)
     }
 
-    fun setTabLayout(layout: TabLayoutMode) {
-        val normalizedOrder = normalizeTabOrder(layout, _preferences.value.tabOrder)
-        prefs.edit()
-            .putString(KEY_TAB_LAYOUT, layout.name)
-            .putString(KEY_TAB_ORDER, normalizedOrder.joinToString(",") { it.name })
-            .apply()
-        _preferences.value = _preferences.value.copy(
-            tabLayout = layout,
-            tabOrder = normalizedOrder,
-        )
-    }
-
-    fun setTabOrder(order: List<AppTab>) {
-        val normalized = normalizeTabOrder(_preferences.value.tabLayout, order)
-        prefs.edit()
-            .putString(KEY_TAB_ORDER, normalized.joinToString(",") { it.name })
-            .apply()
-        _preferences.value = _preferences.value.copy(tabOrder = normalized)
-    }
-
     fun setStartupTab(tab: StartupTab) {
         prefs.edit().putString(KEY_STARTUP_TAB, tab.name).apply()
         _preferences.value = _preferences.value.copy(startupTab = tab)
@@ -191,13 +141,6 @@ class PreferencesRepository(context: Context) {
     }
 
     private fun readAll(): AppPreferences {
-        val tabLayout = parseEnum(prefs.getString(KEY_TAB_LAYOUT, null), TabLayoutMode.THREE_TABS)
-        val rawOrder = prefs.getString(KEY_TAB_ORDER, null)
-            ?.split(',')
-            ?.mapNotNull { token -> AppTab.entries.firstOrNull { it.name == token.trim() } }
-            .orEmpty()
-        val tabOrder = normalizeTabOrder(tabLayout, rawOrder)
-
         val currency = prefs.getString(KEY_CURRENCY_SYMBOL, null)
             ?.trim()
             ?.takeIf { it.length in MIN_CURRENCY_LEN..MAX_CURRENCY_LEN }
@@ -216,8 +159,6 @@ class PreferencesRepository(context: Context) {
             palette = parseEnum(prefs.getString(KEY_PALETTE, null), AppPalette.EMERALD),
             currencySymbol = currency,
             listDensity = parseEnum(prefs.getString(KEY_LIST_DENSITY, null), ListDensity.CARDS),
-            tabLayout = tabLayout,
-            tabOrder = tabOrder,
             startupTab = parseEnum(prefs.getString(KEY_STARTUP_TAB, null), StartupTab.JORNADAS),
             startupFilter = parseEnum(
                 prefs.getString(KEY_STARTUP_FILTER, null),
@@ -227,26 +168,6 @@ class PreferencesRepository(context: Context) {
             showAdvancedFields = prefs.getBoolean(KEY_SHOW_ADVANCED_FIELDS, false),
             showNonArbitratedDefault = prefs.getBoolean(KEY_SHOW_NON_ARBITRATED_DEFAULT, true),
         )
-    }
-
-    private fun normalizeTabOrder(
-        layout: TabLayoutMode,
-        candidate: List<AppTab>,
-    ): List<AppTab> {
-        val required = AppPreferences.defaultTabOrderFor(layout)
-        val allowedSet = required.toSet()
-        val result = ArrayList<AppTab>(required.size)
-        for (tab in candidate) {
-            if (tab in allowedSet && tab !in result) {
-                result.add(tab)
-            }
-        }
-        for (tab in required) {
-            if (tab !in result) {
-                result.add(tab)
-            }
-        }
-        return result
     }
 
     private inline fun <reified T : Enum<T>> parseEnum(raw: String?, default: T): T {
@@ -265,8 +186,6 @@ class PreferencesRepository(context: Context) {
         private const val KEY_PALETTE = "palette"
         private const val KEY_CURRENCY_SYMBOL = "currency_symbol"
         private const val KEY_LIST_DENSITY = "list_density"
-        private const val KEY_TAB_LAYOUT = "tab_layout"
-        private const val KEY_TAB_ORDER = "tab_order"
         private const val KEY_STARTUP_TAB = "startup_tab"
         private const val KEY_STARTUP_FILTER = "startup_filter"
         private const val KEY_FAVORITE_STATES = "favorite_states"
