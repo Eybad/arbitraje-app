@@ -79,8 +79,15 @@ jobs:
           fi
           APK=$(find app/build/outputs/apk/release -name "*.apk" | head -n 1)
           test -n "$APK"
-          ls -lh "$APK"
-          echo "apk_path=$APK" >> "$GITHUB_ENV"
+          if [ "${GITHUB_REF_TYPE:-}" = "tag" ]; then
+            VERSION_LABEL=$(printf '%s' "$GITHUB_REF_NAME" | tr -cd 'A-Za-z0-9._-')
+          else
+            VERSION_LABEL=$(printf '%.7s' "$GITHUB_SHA")
+          fi
+          OUT_APK="$RUNNER_TEMP/arbitraje-${VERSION_LABEL}.apk"
+          cp "$APK" "$OUT_APK"
+          ls -lh "$OUT_APK"
+          echo "apk_path=$OUT_APK" >> "$GITHUB_ENV"
 
       - name: Build fallback Debug APK
         if: steps.signing.outputs.signed != 'true'
@@ -92,8 +99,15 @@ jobs:
           fi
           APK=$(find app/build/outputs/apk/debug -name "*.apk" | head -n 1)
           test -n "$APK"
-          ls -lh "$APK"
-          echo "apk_path=$APK" >> "$GITHUB_ENV"
+          if [ "${GITHUB_REF_TYPE:-}" = "tag" ]; then
+            VERSION_LABEL=$(printf '%s' "$GITHUB_REF_NAME" | tr -cd 'A-Za-z0-9._-')
+          else
+            VERSION_LABEL=$(printf '%.7s' "$GITHUB_SHA")
+          fi
+          OUT_APK="$RUNNER_TEMP/arbitraje-${VERSION_LABEL}-debug.apk"
+          cp "$APK" "$OUT_APK"
+          ls -lh "$OUT_APK"
+          echo "apk_path=$OUT_APK" >> "$GITHUB_ENV"
 
       - name: Cleanup signing keystore
         if: always()
