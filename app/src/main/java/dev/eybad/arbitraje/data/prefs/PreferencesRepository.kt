@@ -18,7 +18,18 @@ enum class AppPalette(val label: String) {
     EMERALD("Esmeralda"),
     SLATE("Pizarra"),
     COBALT("Cobalto"),
-    AMBER("Ámbar"),
+    MONOCHROME("Monocromo"),
+}
+
+enum class CardStyle(val label: String) {
+    TONAL("Tonal limpio"),
+    OUTLINED("Contorno sutil"),
+}
+
+enum class MotionSpeed(val label: String) {
+    FAST("Rápidas"),
+    STANDARD("Estándar"),
+    REDUCED("Reducidas"),
 }
 
 enum class ListDensity(val label: String) {
@@ -46,6 +57,11 @@ data class AppPreferences(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val useDynamicColor: Boolean = true,
     val palette: AppPalette = AppPalette.EMERALD,
+    val oledDarkBackground: Boolean = false,
+    val cardStyle: CardStyle = CardStyle.TONAL,
+    val motionSpeed: MotionSpeed = MotionSpeed.FAST,
+    val hapticsEnabled: Boolean = true,
+    val showChartAverageLine: Boolean = true,
     val currencySymbol: String = DEFAULT_CURRENCY_SYMBOL,
     val listDensity: ListDensity = ListDensity.CARDS,
     val startupTab: StartupTab = StartupTab.JORNADAS,
@@ -86,6 +102,31 @@ class PreferencesRepository(context: Context) {
     fun setPalette(palette: AppPalette) {
         prefs.edit().putString(KEY_PALETTE, palette.name).apply()
         _preferences.value = _preferences.value.copy(palette = palette)
+    }
+
+    fun setOledDarkBackground(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_OLED_DARK_BACKGROUND, enabled).apply()
+        _preferences.value = _preferences.value.copy(oledDarkBackground = enabled)
+    }
+
+    fun setCardStyle(style: CardStyle) {
+        prefs.edit().putString(KEY_CARD_STYLE, style.name).apply()
+        _preferences.value = _preferences.value.copy(cardStyle = style)
+    }
+
+    fun setMotionSpeed(speed: MotionSpeed) {
+        prefs.edit().putString(KEY_MOTION_SPEED, speed.name).apply()
+        _preferences.value = _preferences.value.copy(motionSpeed = speed)
+    }
+
+    fun setHapticsEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_HAPTICS_ENABLED, enabled).apply()
+        _preferences.value = _preferences.value.copy(hapticsEnabled = enabled)
+    }
+
+    fun setShowChartAverageLine(show: Boolean) {
+        prefs.edit().putBoolean(KEY_SHOW_CHART_AVERAGE_LINE, show).apply()
+        _preferences.value = _preferences.value.copy(showChartAverageLine = show)
     }
 
     fun setCurrencySymbol(raw: String) {
@@ -153,10 +194,23 @@ class PreferencesRepository(context: Context) {
             ?.takeIf { it.isNotEmpty() }
             ?: AppPreferences.DEFAULT_FAVORITE_STATES
 
+        val rawPalette = prefs.getString(KEY_PALETTE, null)?.trim()
+        // Legacy AMBER palette was replaced by MONOCHROME in the 4th slot.
+        val palette = if (rawPalette == LEGACY_PALETTE_AMBER) {
+            AppPalette.MONOCHROME
+        } else {
+            parseEnum(rawPalette, AppPalette.EMERALD)
+        }
+
         return AppPreferences(
             themeMode = parseEnum(prefs.getString(KEY_THEME_MODE, null), ThemeMode.SYSTEM),
             useDynamicColor = prefs.getBoolean(KEY_USE_DYNAMIC_COLOR, true),
-            palette = parseEnum(prefs.getString(KEY_PALETTE, null), AppPalette.EMERALD),
+            palette = palette,
+            oledDarkBackground = prefs.getBoolean(KEY_OLED_DARK_BACKGROUND, false),
+            cardStyle = parseEnum(prefs.getString(KEY_CARD_STYLE, null), CardStyle.TONAL),
+            motionSpeed = parseEnum(prefs.getString(KEY_MOTION_SPEED, null), MotionSpeed.FAST),
+            hapticsEnabled = prefs.getBoolean(KEY_HAPTICS_ENABLED, true),
+            showChartAverageLine = prefs.getBoolean(KEY_SHOW_CHART_AVERAGE_LINE, true),
             currencySymbol = currency,
             listDensity = parseEnum(prefs.getString(KEY_LIST_DENSITY, null), ListDensity.CARDS),
             startupTab = parseEnum(prefs.getString(KEY_STARTUP_TAB, null), StartupTab.JORNADAS),
@@ -184,6 +238,11 @@ class PreferencesRepository(context: Context) {
         private const val KEY_THEME_MODE = "theme_mode"
         private const val KEY_USE_DYNAMIC_COLOR = "use_dynamic_color"
         private const val KEY_PALETTE = "palette"
+        private const val KEY_OLED_DARK_BACKGROUND = "oled_dark_background"
+        private const val KEY_CARD_STYLE = "card_style"
+        private const val KEY_MOTION_SPEED = "motion_speed"
+        private const val KEY_HAPTICS_ENABLED = "haptics_enabled"
+        private const val KEY_SHOW_CHART_AVERAGE_LINE = "show_chart_average_line"
         private const val KEY_CURRENCY_SYMBOL = "currency_symbol"
         private const val KEY_LIST_DENSITY = "list_density"
         private const val KEY_STARTUP_TAB = "startup_tab"
@@ -191,5 +250,6 @@ class PreferencesRepository(context: Context) {
         private const val KEY_FAVORITE_STATES = "favorite_states"
         private const val KEY_SHOW_ADVANCED_FIELDS = "show_advanced_fields"
         private const val KEY_SHOW_NON_ARBITRATED_DEFAULT = "show_non_arbitrated_default"
+        private const val LEGACY_PALETTE_AMBER = "AMBER"
     }
 }
