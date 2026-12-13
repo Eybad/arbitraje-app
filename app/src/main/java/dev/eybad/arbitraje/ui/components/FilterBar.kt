@@ -19,9 +19,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.InputChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -73,31 +70,18 @@ fun FilterBar(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-            PeriodFilterMode.entries.forEachIndexed { index, mode ->
-                SegmentedButton(
-                    selected = periodMode == mode,
-                    onClick = {
-                        if (mode == PeriodFilterMode.CUSTOM_RANGE) {
-                            showRangeDialog = true
-                        } else {
-                            onSelectPeriodMode(mode)
-                        }
-                    },
-                    shape = SegmentedButtonDefaults.itemShape(
-                        index = index,
-                        count = PeriodFilterMode.entries.size,
-                    ),
-                    icon = {},
-                ) {
-                    Text(
-                        text = mode.label,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+        TonalSegmentedControl(
+            options = PeriodFilterMode.entries,
+            selectedOption = periodMode,
+            optionLabel = { it.label },
+            onSelect = { mode ->
+                if (mode == PeriodFilterMode.CUSTOM_RANGE) {
+                    showRangeDialog = true
+                } else {
+                    onSelectPeriodMode(mode)
                 }
-            }
-        }
+            },
+        )
 
         Row(
             modifier = Modifier.fillMaxWidth(),
