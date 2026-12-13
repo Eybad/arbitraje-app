@@ -12,6 +12,17 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContract
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -22,21 +33,25 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -47,6 +62,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
@@ -78,6 +94,8 @@ import dev.eybad.arbitraje.ui.state.MainUiState
 import dev.eybad.arbitraje.ui.state.MainViewModel
 import dev.eybad.arbitraje.ui.state.SettingsDestination
 import dev.eybad.arbitraje.ui.theme.ArbitrajeTheme
+import dev.eybad.arbitraje.ui.theme.LocalMotionSpec
+import dev.eybad.arbitraje.ui.theme.rememberAppHaptics
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -297,6 +315,15 @@ private fun ArbitrajeRoot(
     val coroutineScope = rememberCoroutineScope()
     val jornadasListState = rememberLazyListState()
     val statsListState = rememberLazyListState()
+    val motion = LocalMotionSpec.current
+    val haptics = rememberAppHaptics()
+
+    val fabExpanded by remember {
+        derivedStateOf {
+            jornadasListState.firstVisibleItemIndex == 0 &&
+                jornadasListState.firstVisibleItemScrollOffset < 40
+        }
+    }
 
     var searchActive by rememberSaveable { mutableStateOf(false) }
     var quickExportMenuExpanded by remember { mutableStateOf(false) }
@@ -311,11 +338,21 @@ private fun ArbitrajeRoot(
     val snackbarOwnedByOverlay = state.settingsDestination == SettingsDestination.CONCEPTOS ||
         state.editorTarget != null
 
-    LaunchedEffect(state.snackbarMessage, snackbarOwnedByOverlay) {
+    LaunchedEffect(state.snackbarEvent?.id, snackbarOwnedByOverlay) {
         if (snackbarOwnedByOverlay) return@LaunchedEffect
-        val message = state.snackbarMessage ?: return@LaunchedEffect
-        snackbarHostState.showSnackbar(message)
-        viewModel.clearSnackbar()
+        val event = state.snackbarEvent ?: return@LaunchedEffect
+        snackbarHostState.currentSnackbarData?.dismiss()
+        val result = snackbarHostState.showSnackbar(
+            message = event.message,
+            actionLabel = event.actionLabel,
+            withDismissAction = event.actionLabel != null,
+            duration = if (event.actionLabel != null) SnackbarDuration.Long else SnackbarDuration.Short,
+        )
+        if (result == SnackbarResult.ActionPerformed && event.undoAction != null) {
+            viewModel.performUndo(event.undoAction)
+        } else {
+            viewModel.clearSnackbar()
+        }
     }
 
     val homeTab = when (state.preferences.startupTab) {
@@ -337,292 +374,407 @@ private fun ArbitrajeRoot(
         }
     }
 
-    when {
-        state.editorTarget != null -> {
-            val target = state.editorTarget
-            val existing = remember(target, state.jornadas, state.periodJornadas) {
-                when (target) {
-                    JornadaEditorTarget.Create -> null
-                    is JornadaEditorTarget.Edit -> viewModel.findJornadaForEditor(target.jornadaId)
-                }
-            }
-            JornadaEditorScreen(
-                existingJornada = existing,
-                conceptos = state.conceptos,
-                preferences = state.preferences,
-                todayIso = viewModel.todayIso(),
-                yesterdayIso = viewModel.yesterdayIso(),
-                lastArbitratedJornada = state.lastArbitratedJornada,
-                onClose = viewModel::closeEditor,
-                onSave = viewModel::saveJornada,
-            )
-        }
-        state.settingsDestination == SettingsDestination.CONCEPTOS -> {
-            ConceptosScreen(
-                conceptos = state.conceptos,
-                currencySymbol = state.preferences.currencySymbol,
-                onClose = { viewModel.handleBack() },
-                onCreateConcepto = { nombre, defaultMonto, aliases, onErr ->
-                    viewModel.createConcepto(nombre, defaultMonto, aliases, onError = onErr)
-                },
-                onUpdateConcepto = { id, nombre, defaultMonto, activo, aliases, onErr ->
-                    viewModel.updateConcepto(id, nombre, defaultMonto, activo, aliases, onError = onErr)
-                },
-                onCreateConceptoWithResult = viewModel::createConcepto,
-                onUpdateConceptoWithResult = viewModel::updateConcepto,
-                onSwapOrder = viewModel::swapConceptoOrder,
-                snackbarMessage = state.snackbarMessage,
-                onClearSnackbar = viewModel::clearSnackbar,
-            )
-        }
-        state.settingsDestination != null -> {
-            val destination = state.settingsDestination
-            Scaffold(
-                snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
-                topBar = {
-                    TopAppBar(
-                        title = {
-                            Text(
-                                text = destination.title,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        },
-                        navigationIcon = {
-                            IconButton(onClick = { viewModel.handleBack() }) {
-                                AppIcon(
-                                    resId = AppIcons.Back,
-                                    contentDescription = "Volver",
-                                )
-                            }
-                        },
-                    )
-                },
-            ) { innerPadding ->
-                val contentModifier = Modifier
-                    .fillMaxSize()
-                    .padding(innerPadding)
+    val rootLayer = when {
+        state.editorTarget != null -> RootLayer.EDITOR
+        state.settingsDestination == SettingsDestination.CONCEPTOS -> RootLayer.CONCEPTOS
+        state.settingsDestination != null -> RootLayer.SETTINGS
+        else -> RootLayer.MAIN
+    }
 
-                when (destination) {
-                    SettingsDestination.ROOT -> SettingsRootScreen(
-                        state = state,
-                        onNavigate = viewModel::navigateSettings,
-                        modifier = contentModifier,
+    AnimatedContent(
+        targetState = rootLayer,
+        transitionSpec = {
+            if (!motion.enabled) {
+                fadeIn(tween(0)) togetherWith fadeOut(tween(0))
+            } else {
+                fadeIn(tween(motion.fastMs, easing = FastOutSlowInEasing)) togetherWith
+                    fadeOut(tween(motion.fastMs, easing = FastOutSlowInEasing))
+            }
+        },
+        label = "root_layer_transition",
+    ) { layer ->
+        when (layer) {
+            RootLayer.EDITOR -> {
+                val target = state.editorTarget
+                if (target != null) {
+                    val existing = remember(target, state.jornadas, state.periodJornadas) {
+                        when (target) {
+                            JornadaEditorTarget.Create -> null
+                            is JornadaEditorTarget.Edit -> viewModel.findJornadaForEditor(target.jornadaId)
+                        }
+                    }
+                    JornadaEditorScreen(
+                        existingJornada = existing,
+                        conceptos = state.conceptos,
+                        preferences = state.preferences,
+                        todayIso = viewModel.todayIso(),
+                        yesterdayIso = viewModel.yesterdayIso(),
+                        lastArbitratedJornada = state.lastArbitratedJornada,
+                        onClose = viewModel::closeEditor,
+                        onSave = viewModel::saveJornada,
                     )
-                    SettingsDestination.DATA_BACKUPS -> DataHubScreen(
-                        state = state,
-                        onPrintPdf = onPrintPdf,
-                        onShareExport = onShareExport,
-                        onSaveExport = onSaveExport,
-                        onPickImport = onPickImport,
-                        onRestoreBackup = viewModel::restoreLocalBackup,
-                        onPreviewLocalBackup = viewModel::previewLocalBackup,
-                        onShareBackup = onShareBackup,
-                        modifier = contentModifier,
-                    )
-                    SettingsDestination.DEFAULTS -> SettingsDefaultsScreen(
-                        state = state,
-                        onUpdateCurrencySymbol = viewModel::updateCurrencySymbol,
-                        onUpdateStartupTab = viewModel::updateStartupTab,
-                        onUpdateStartupFilter = viewModel::updateStartupFilter,
-                        onToggleFavoriteState = viewModel::toggleFavoriteState,
-                        onUpdateShowAdvancedFields = viewModel::updateShowAdvancedFields,
-                        onUpdateShowNonArbitratedDefault = viewModel::updateShowNonArbitratedDefault,
-                        modifier = contentModifier,
-                    )
-                    SettingsDestination.APPEARANCE -> SettingsAppearanceScreen(
-                        state = state,
-                        onUpdateThemeMode = viewModel::updateThemeMode,
-                        onUpdateUseDynamicColor = viewModel::updateUseDynamicColor,
-                        onUpdatePalette = viewModel::updatePalette,
-                        onUpdateListDensity = viewModel::updateListDensity,
-                        modifier = contentModifier,
-                    )
-                    SettingsDestination.ABOUT -> SettingsAboutScreen(
-                        state = state,
-                        modifier = contentModifier,
-                    )
-                    SettingsDestination.CONCEPTOS -> Unit
                 }
             }
-        }
-        else -> {
-            Scaffold(
-                snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
-                topBar = {
-                    if (state.activeTab == AppTab.JORNADAS && searchActive) {
-                        SearchTopAppBar(
-                            query = state.notaQuery,
-                            onQueryChange = viewModel::setNotaQuery,
-                            onClose = { searchActive = false },
-                        )
-                    } else {
+            RootLayer.CONCEPTOS -> {
+                ConceptosScreen(
+                    conceptos = state.conceptos,
+                    currencySymbol = state.preferences.currencySymbol,
+                    onClose = { viewModel.handleBack() },
+                    onCreateConcepto = { nombre, defaultMonto, aliases, onErr ->
+                        viewModel.createConcepto(nombre, defaultMonto, aliases, onError = onErr)
+                    },
+                    onUpdateConcepto = { id, nombre, defaultMonto, activo, aliases, onErr ->
+                        viewModel.updateConcepto(id, nombre, defaultMonto, activo, aliases, onError = onErr)
+                    },
+                    onCreateConceptoWithResult = viewModel::createConcepto,
+                    onUpdateConceptoWithResult = viewModel::updateConcepto,
+                    onSwapOrder = viewModel::swapConceptoOrder,
+                    snackbarEvent = state.snackbarEvent,
+                    onPerformUndo = viewModel::performUndo,
+                    onClearSnackbar = viewModel::clearSnackbar,
+                )
+            }
+            RootLayer.SETTINGS -> {
+                val destination = state.settingsDestination ?: SettingsDestination.ROOT
+                val settingsScrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
+                Scaffold(
+                    modifier = Modifier.nestedScroll(settingsScrollBehavior.nestedScrollConnection),
+                    snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+                    topBar = {
                         TopAppBar(
+                            scrollBehavior = settingsScrollBehavior,
                             title = {
                                 Text(
-                                    text = if (state.activeTab == AppTab.JORNADAS) {
-                                        "Arbitraje"
-                                    } else {
-                                        state.activeTab.label
-                                    },
+                                    text = destination.title,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
                             },
-                            actions = {
-                                if (state.activeTab == AppTab.JORNADAS) {
-                                    IconButton(onClick = { searchActive = true }) {
-                                        AppIcon(
-                                            resId = AppIcons.Search,
-                                            contentDescription = "Buscar en notas",
-                                            tint = if (state.notaQuery.isNotBlank()) {
-                                                MaterialTheme.colorScheme.primary
-                                            } else {
-                                                MaterialTheme.colorScheme.onSurface
-                                            },
-                                        )
-                                    }
-                                } else {
-                                    Box {
-                                        IconButton(onClick = { quickExportMenuExpanded = true }) {
-                                            AppIcon(
-                                                resId = AppIcons.Share,
-                                                contentDescription = "Exportar período",
-                                            )
-                                        }
-                                        DropdownMenu(
-                                            expanded = quickExportMenuExpanded,
-                                            onDismissRequest = { quickExportMenuExpanded = false },
-                                        ) {
-                                            DropdownMenuItem(
-                                                text = { Text("Imprimir / PDF") },
-                                                leadingIcon = { AppIcon(AppIcons.Print, null) },
-                                                onClick = {
-                                                    quickExportMenuExpanded = false
-                                                    onPrintPdf(viewModel.buildCurrentPeriodExportRequest())
-                                                },
-                                            )
-                                            DropdownMenuItem(
-                                                text = { Text("Exportar XLSX") },
-                                                leadingIcon = { AppIcon(AppIcons.Table, null) },
-                                                onClick = {
-                                                    quickExportMenuExpanded = false
-                                                    pendingQuickExport = ExportFormat.XLSX to
-                                                        viewModel.buildCurrentPeriodExportRequest()
-                                                },
-                                            )
-                                            DropdownMenuItem(
-                                                text = { Text("Exportar JSON") },
-                                                leadingIcon = { AppIcon(AppIcons.Code, null) },
-                                                onClick = {
-                                                    quickExportMenuExpanded = false
-                                                    pendingQuickExport = ExportFormat.JSON to
-                                                        viewModel.buildCurrentPeriodExportRequest()
-                                                },
-                                            )
-                                            DropdownMenuItem(
-                                                text = { Text("Exportar Markdown") },
-                                                leadingIcon = { AppIcon(AppIcons.Document, null) },
-                                                onClick = {
-                                                    quickExportMenuExpanded = false
-                                                    pendingQuickExport = ExportFormat.MARKDOWN to
-                                                        viewModel.buildCurrentPeriodExportRequest()
-                                                },
-                                            )
-                                        }
-                                    }
-                                }
-
-                                IconButton(onClick = viewModel::openSettings) {
+                            navigationIcon = {
+                                IconButton(onClick = { viewModel.handleBack() }) {
                                     AppIcon(
-                                        resId = AppIcons.Settings,
-                                        contentDescription = "Ajustes",
+                                        resId = AppIcons.Back,
+                                        contentDescription = "Volver",
                                     )
                                 }
                             },
                         )
+                    },
+                ) { innerPadding ->
+                    val contentModifier = Modifier
+                        .fillMaxSize()
+                        .padding(innerPadding)
+
+                    AnimatedContent(
+                        targetState = destination,
+                        transitionSpec = {
+                            if (!motion.enabled) {
+                                fadeIn(tween(0)) togetherWith fadeOut(tween(0))
+                            } else {
+                                val enteringSub = targetState != SettingsDestination.ROOT
+                                val dir = if (enteringSub) 1 else -1
+                                (slideInHorizontally(tween(motion.fastMs, easing = FastOutSlowInEasing)) {
+                                    (it / 10) * dir
+                                } + fadeIn(tween(motion.fastMs))) togetherWith
+                                    (slideOutHorizontally(tween(motion.fastMs, easing = FastOutSlowInEasing)) {
+                                        -(it / 10) * dir
+                                    } + fadeOut(tween(motion.fastMs)))
+                            }
+                        },
+                        label = "settings_destination_transition",
+                    ) { currentDest ->
+                        when (currentDest) {
+                            SettingsDestination.ROOT -> SettingsRootScreen(
+                                state = state,
+                                onNavigate = viewModel::navigateSettings,
+                                modifier = contentModifier,
+                            )
+                            SettingsDestination.DATA_BACKUPS -> DataHubScreen(
+                                state = state,
+                                onPrintPdf = onPrintPdf,
+                                onShareExport = onShareExport,
+                                onSaveExport = onSaveExport,
+                                onPickImport = onPickImport,
+                                onRestoreBackup = viewModel::restoreLocalBackup,
+                                onPreviewLocalBackup = viewModel::previewLocalBackup,
+                                onShareBackup = onShareBackup,
+                                modifier = contentModifier,
+                            )
+                            SettingsDestination.DEFAULTS -> SettingsDefaultsScreen(
+                                state = state,
+                                onUpdateCurrencySymbol = viewModel::updateCurrencySymbol,
+                                onUpdateStartupTab = viewModel::updateStartupTab,
+                                onUpdateStartupFilter = viewModel::updateStartupFilter,
+                                onToggleFavoriteState = viewModel::toggleFavoriteState,
+                                onUpdateShowAdvancedFields = viewModel::updateShowAdvancedFields,
+                                onUpdateShowNonArbitratedDefault = viewModel::updateShowNonArbitratedDefault,
+                                modifier = contentModifier,
+                            )
+                            SettingsDestination.APPEARANCE -> SettingsAppearanceScreen(
+                                state = state,
+                                onUpdateThemeMode = viewModel::updateThemeMode,
+                                onUpdateUseDynamicColor = viewModel::updateUseDynamicColor,
+                                onUpdatePalette = viewModel::updatePalette,
+                                onUpdateOledDarkBackground = viewModel::updateOledDarkBackground,
+                                onUpdateListDensity = viewModel::updateListDensity,
+                                onUpdateCardStyle = viewModel::updateCardStyle,
+                                onUpdateShowChartAverageLine = viewModel::updateShowChartAverageLine,
+                                onUpdateMotionSpeed = viewModel::updateMotionSpeed,
+                                onUpdateHapticsEnabled = viewModel::updateHapticsEnabled,
+                                modifier = contentModifier,
+                            )
+                            SettingsDestination.ABOUT -> SettingsAboutScreen(
+                                state = state,
+                                modifier = contentModifier,
+                            )
+                            SettingsDestination.CONCEPTOS -> Unit
+                        }
                     }
-                },
-                bottomBar = {
-                    NavigationBar {
-                        for (tab in AppTab.entries) {
-                            val selected = state.activeTab == tab
-                            NavigationBarItem(
-                                selected = selected,
-                                onClick = {
-                                    if (selected) {
-                                        coroutineScope.launch {
-                                            when (tab) {
-                                                AppTab.JORNADAS -> jornadasListState.animateScrollToItem(0)
-                                                AppTab.STATS -> statsListState.animateScrollToItem(0)
+                }
+            }
+            RootLayer.MAIN -> {
+                val mainScrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
+                Scaffold(
+                    modifier = Modifier.nestedScroll(mainScrollBehavior.nestedScrollConnection),
+                    snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+                    topBar = {
+                        AnimatedContent(
+                            targetState = state.activeTab == AppTab.JORNADAS && searchActive,
+                            transitionSpec = {
+                                if (!motion.enabled) {
+                                    fadeIn(tween(0)) togetherWith fadeOut(tween(0))
+                                } else {
+                                    fadeIn(tween(motion.fastMs)) togetherWith fadeOut(tween(motion.fastMs))
+                                }
+                            },
+                            label = "top_bar_search_transition",
+                        ) { isSearching ->
+                            if (isSearching) {
+                                SearchTopAppBar(
+                                    query = state.notaQuery,
+                                    onQueryChange = viewModel::setNotaQuery,
+                                    onClose = { searchActive = false },
+                                )
+                            } else {
+                                TopAppBar(
+                                    scrollBehavior = mainScrollBehavior,
+                                    title = {
+                                        Text(
+                                            text = if (state.activeTab == AppTab.JORNADAS) {
+                                                "Arbitraje"
+                                            } else {
+                                                state.activeTab.label
+                                            },
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    },
+                                    actions = {
+                                        if (state.activeTab == AppTab.JORNADAS) {
+                                            IconButton(onClick = { searchActive = true }) {
+                                                AppIcon(
+                                                    resId = AppIcons.Search,
+                                                    contentDescription = "Buscar en notas",
+                                                    tint = if (state.notaQuery.isNotBlank()) {
+                                                        MaterialTheme.colorScheme.primary
+                                                    } else {
+                                                        MaterialTheme.colorScheme.onSurface
+                                                    },
+                                                )
+                                            }
+                                        } else {
+                                            Box {
+                                                IconButton(onClick = { quickExportMenuExpanded = true }) {
+                                                    AppIcon(
+                                                        resId = AppIcons.Share,
+                                                        contentDescription = "Exportar período",
+                                                    )
+                                                }
+                                                DropdownMenu(
+                                                    expanded = quickExportMenuExpanded,
+                                                    onDismissRequest = { quickExportMenuExpanded = false },
+                                                ) {
+                                                    DropdownMenuItem(
+                                                        text = { Text("Imprimir / PDF") },
+                                                        leadingIcon = { AppIcon(AppIcons.Print, null) },
+                                                        onClick = {
+                                                            quickExportMenuExpanded = false
+                                                            onPrintPdf(viewModel.buildCurrentPeriodExportRequest())
+                                                        },
+                                                    )
+                                                    DropdownMenuItem(
+                                                        text = { Text("Exportar XLSX") },
+                                                        leadingIcon = { AppIcon(AppIcons.Table, null) },
+                                                        onClick = {
+                                                            quickExportMenuExpanded = false
+                                                            pendingQuickExport = ExportFormat.XLSX to
+                                                                viewModel.buildCurrentPeriodExportRequest()
+                                                        },
+                                                    )
+                                                    DropdownMenuItem(
+                                                        text = { Text("Exportar JSON") },
+                                                        leadingIcon = { AppIcon(AppIcons.Code, null) },
+                                                        onClick = {
+                                                            quickExportMenuExpanded = false
+                                                            pendingQuickExport = ExportFormat.JSON to
+                                                                viewModel.buildCurrentPeriodExportRequest()
+                                                        },
+                                                    )
+                                                    DropdownMenuItem(
+                                                        text = { Text("Exportar Markdown") },
+                                                        leadingIcon = { AppIcon(AppIcons.Document, null) },
+                                                        onClick = {
+                                                            quickExportMenuExpanded = false
+                                                            pendingQuickExport = ExportFormat.MARKDOWN to
+                                                                viewModel.buildCurrentPeriodExportRequest()
+                                                        },
+                                                    )
+                                                }
                                             }
                                         }
-                                    } else {
-                                        viewModel.selectTab(tab)
-                                    }
+
+                                        IconButton(onClick = viewModel::openSettings) {
+                                            AppIcon(
+                                                resId = AppIcons.Settings,
+                                                contentDescription = "Ajustes",
+                                            )
+                                        }
+                                    },
+                                )
+                            }
+                        }
+                    },
+                    bottomBar = {
+                        NavigationBar {
+                            for (tab in AppTab.entries) {
+                                val selected = state.activeTab == tab
+                                NavigationBarItem(
+                                    selected = selected,
+                                    onClick = {
+                                        haptics.lightTap()
+                                        if (selected) {
+                                            coroutineScope.launch {
+                                                when (tab) {
+                                                    AppTab.JORNADAS -> jornadasListState.animateScrollToItem(0)
+                                                    AppTab.STATS -> statsListState.animateScrollToItem(0)
+                                                }
+                                            }
+                                        } else {
+                                            viewModel.selectTab(tab)
+                                        }
+                                    },
+                                    icon = {
+                                        AppIcon(
+                                            resId = iconForTab(tab),
+                                            contentDescription = tab.label,
+                                        )
+                                    },
+                                    label = {
+                                        Text(
+                                            text = tab.label,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    },
+                                )
+                            }
+                        }
+                    },
+                    floatingActionButton = {
+                        AnimatedVisibility(
+                            visible = state.activeTab == AppTab.JORNADAS,
+                            enter = if (motion.enabled) {
+                                scaleIn(tween(motion.fastMs, easing = FastOutSlowInEasing), initialScale = 0.85f) +
+                                    fadeIn(tween(motion.fastMs))
+                            } else {
+                                fadeIn(tween(0))
+                            },
+                            exit = if (motion.enabled) {
+                                scaleOut(tween(motion.fastMs), targetScale = 0.85f) +
+                                    fadeOut(tween(motion.fastMs))
+                            } else {
+                                fadeOut(tween(0))
+                            },
+                        ) {
+                            ExtendedFloatingActionButton(
+                                onClick = {
+                                    haptics.lightTap()
+                                    viewModel.openCreateEditor()
                                 },
+                                expanded = fabExpanded,
+                                containerColor = MaterialTheme.colorScheme.primary,
+                                contentColor = MaterialTheme.colorScheme.onPrimary,
                                 icon = {
                                     AppIcon(
-                                        resId = iconForTab(tab),
-                                        contentDescription = tab.label,
+                                        resId = AppIcons.Add,
+                                        contentDescription = "Nueva jornada",
                                     )
                                 },
-                                label = {
+                                text = {
                                     Text(
-                                        text = tab.label,
+                                        text = "Nueva",
                                         maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
                                     )
                                 },
                             )
                         }
-                    }
-                },
-                floatingActionButton = {
-                    if (state.activeTab == AppTab.JORNADAS) {
-                        FloatingActionButton(onClick = viewModel::openCreateEditor) {
-                            AppIcon(
-                                resId = AppIcons.Add,
-                                contentDescription = "Nueva jornada",
+                    },
+                ) { innerPadding ->
+                    val contentModifier = Modifier
+                        .fillMaxSize()
+                        .padding(innerPadding)
+
+                    AnimatedContent(
+                        targetState = state.activeTab,
+                        transitionSpec = {
+                            if (!motion.enabled) {
+                                fadeIn(tween(0)) togetherWith fadeOut(tween(0))
+                            } else {
+                                val dir = if (targetState.ordinal > initialState.ordinal) 1 else -1
+                                (slideInHorizontally(tween(motion.fastMs, easing = FastOutSlowInEasing)) {
+                                    (it / 12) * dir
+                                } + fadeIn(tween(motion.fastMs))) togetherWith
+                                    (slideOutHorizontally(tween(motion.fastMs, easing = FastOutSlowInEasing)) {
+                                        -(it / 12) * dir
+                                    } + fadeOut(tween(motion.fastMs)))
+                            }
+                        },
+                        label = "main_tab_transition",
+                    ) { tab ->
+                        when (tab) {
+                            AppTab.JORNADAS -> JornadasScreen(
+                                state = state,
+                                onSelectPeriodMode = viewModel::setPeriodMode,
+                                onStepPeriod = viewModel::stepPeriod,
+                                onSetCustomRange = viewModel::setCustomRange,
+                                onSelectEstado = viewModel::setEstadoFilter,
+                                onSetNotaQuery = viewModel::setNotaQuery,
+                                onToggleShowNonArbitrated = viewModel::toggleShowNonArbitrated,
+                                onClearFilters = viewModel::clearFilters,
+                                onSelectJornada = viewModel::openDetail,
+                                onOpenStats = { viewModel.selectTab(AppTab.STATS) },
+                                listState = jornadasListState,
+                                summary = state.jornadasSummary,
+                                todayIso = viewModel.todayIso(),
+                                onJumpToToday = viewModel::jumpToToday,
+                                modifier = contentModifier,
+                            )
+                            AppTab.STATS -> StatsScreen(
+                                state = state,
+                                onSelectPeriodMode = viewModel::setPeriodMode,
+                                onStepPeriod = viewModel::stepPeriod,
+                                onSetCustomRange = viewModel::setCustomRange,
+                                onOpenJornada = viewModel::openDetail,
+                                onDrillDownEstado = viewModel::drillDownToEstado,
+                                listState = statsListState,
+                                periodJornadas = state.periodJornadas,
+                                sixMonthAverageNeto = state.sixMonthAverageNeto,
+                                todayIso = viewModel.todayIso(),
+                                onJumpToToday = viewModel::jumpToToday,
+                                modifier = contentModifier,
                             )
                         }
                     }
-                },
-            ) { innerPadding ->
-                val contentModifier = Modifier
-                    .fillMaxSize()
-                    .padding(innerPadding)
-
-                when (state.activeTab) {
-                    AppTab.JORNADAS -> JornadasScreen(
-                        state = state,
-                        onSelectPeriodMode = viewModel::setPeriodMode,
-                        onStepPeriod = viewModel::stepPeriod,
-                        onSetCustomRange = viewModel::setCustomRange,
-                        onSelectEstado = viewModel::setEstadoFilter,
-                        onSetNotaQuery = viewModel::setNotaQuery,
-                        onToggleShowNonArbitrated = viewModel::toggleShowNonArbitrated,
-                        onClearFilters = viewModel::clearFilters,
-                        onSelectJornada = viewModel::openDetail,
-                        listState = jornadasListState,
-                        summary = state.jornadasSummary,
-                        todayIso = viewModel.todayIso(),
-                        onJumpToToday = viewModel::jumpToToday,
-                        modifier = contentModifier,
-                    )
-                    AppTab.STATS -> StatsScreen(
-                        state = state,
-                        onSelectPeriodMode = viewModel::setPeriodMode,
-                        onStepPeriod = viewModel::stepPeriod,
-                        onSetCustomRange = viewModel::setCustomRange,
-                        onOpenJornada = viewModel::openDetail,
-                        listState = statsListState,
-                        periodJornadas = state.periodJornadas,
-                        sixMonthAverageNeto = state.sixMonthAverageNeto,
-                        todayIso = viewModel.todayIso(),
-                        onJumpToToday = viewModel::jumpToToday,
-                        modifier = contentModifier,
-                    )
                 }
             }
         }
@@ -722,6 +874,13 @@ private fun SearchTopAppBar(
             }
         },
     )
+}
+
+private enum class RootLayer {
+    MAIN,
+    SETTINGS,
+    CONCEPTOS,
+    EDITOR,
 }
 
 private fun iconForTab(tab: AppTab): Int = when (tab) {
