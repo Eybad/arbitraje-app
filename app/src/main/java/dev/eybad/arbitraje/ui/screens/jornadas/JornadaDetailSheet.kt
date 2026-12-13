@@ -1,15 +1,18 @@
 package dev.eybad.arbitraje.ui.screens.jornadas
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -18,6 +21,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -28,6 +32,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.eybad.arbitraje.domain.Estado
 import dev.eybad.arbitraje.domain.Jornada
@@ -36,6 +42,7 @@ import dev.eybad.arbitraje.ui.components.AppIcon
 import dev.eybad.arbitraje.ui.components.AppIcons
 import dev.eybad.arbitraje.ui.components.ConfirmDialog
 import dev.eybad.arbitraje.ui.components.EstadoBadge
+import dev.eybad.arbitraje.ui.format.UiFormatters
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -57,44 +64,114 @@ fun JornadaDetailSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+                .padding(horizontal = 20.dp, vertical = 8.dp)
+                .navigationBarsPadding(),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.Top,
             ) {
-                Text(
-                    text = jornada.fecha,
-                    style = MaterialTheme.typography.headlineSmall,
-                    fontWeight = FontWeight.Bold,
-                )
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Text(
+                        text = UiFormatters.formatJornadaDateLong(jornada.fecha),
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = jornada.fecha,
+                        style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
                 EstadoBadge(estado = jornada.estado)
             }
 
             if (jornada.estado == Estado.ARBITRADO) {
-                HorizontalDivider()
-                DetailRow(
-                    label = "Partidos",
-                    value = Validation.formatPartidos(jornada.partidosTotal),
-                )
-                DetailRow(
-                    label = "Bruto",
-                    value = jornada.bruto?.let { "$it $currencySymbol" } ?: "-",
-                )
+                val neto = jornada.neto
+                val netoColor = when {
+                    neto == null -> MaterialTheme.colorScheme.onSurfaceVariant
+                    neto < 0 -> MaterialTheme.colorScheme.error
+                    else -> MaterialTheme.colorScheme.primary
+                }
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Neto",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                Text(
+                                    text = neto?.let { UiFormatters.formatMoney(it, currencySymbol) } ?: "Sin monto",
+                                    style = MaterialTheme.typography.headlineSmall.copy(fontFeatureSettings = "tnum"),
+                                    fontWeight = FontWeight.Bold,
+                                    color = netoColor,
+                                )
+                            }
+                            Column(horizontalAlignment = Alignment.End) {
+                                Text(
+                                    text = "Partidos",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                Text(
+                                    text = Validation.formatPartidos(jornada.partidosTotal),
+                                    style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                            }
+                        }
+
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+                        DetailRow(
+                            label = "Bruto",
+                            value = jornada.bruto?.let { UiFormatters.formatMoney(it, currencySymbol) } ?: "-",
+                            tabular = true,
+                        )
+                        DetailRow(
+                            label = "Total descuentos",
+                            value = UiFormatters.formatDiscount(jornada.totalDescuentos, currencySymbol),
+                            tabular = true,
+                            valueError = jornada.totalDescuentos > 0,
+                        )
+                    }
+                }
 
                 if (jornada.descuentos.isNotEmpty()) {
-                    Text(
-                        text = "Descuentos",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = "Descuentos",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                        )
                         for (item in jornada.descuentos) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
@@ -110,8 +187,8 @@ fun JornadaDetailSheet(
                                     }
                                 }
                                 Text(
-                                    text = "-${item.monto} $currencySymbol",
-                                    style = MaterialTheme.typography.bodyMedium,
+                                    text = UiFormatters.formatDiscount(item.monto, currencySymbol),
+                                    style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
                                     color = MaterialTheme.colorScheme.error,
                                     fontWeight = FontWeight.Medium,
                                 )
@@ -119,23 +196,9 @@ fun JornadaDetailSheet(
                         }
                     }
                 }
-
-                DetailRow(
-                    label = "Total descuentos",
-                    value = if (jornada.totalDescuentos > 0) {
-                        "-${jornada.totalDescuentos} $currencySymbol"
-                    } else {
-                        "0 $currencySymbol"
-                    },
-                )
-                DetailRow(
-                    label = "Neto",
-                    value = jornada.neto?.let { "$it $currencySymbol" } ?: "-",
-                    highlight = true,
-                )
             }
 
-            HorizontalDivider()
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
             jornada.rolesDetalle?.takeIf { it.isNotBlank() }?.let { roles ->
                 DetailRow(label = "Roles / detalle", value = roles)
@@ -157,7 +220,7 @@ fun JornadaDetailSheet(
                 }
             }
 
-            Spacer(modifier = Modifier.height(4.dp))
+            Spacer(modifier = Modifier.height(2.dp))
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -169,6 +232,7 @@ fun JornadaDetailSheet(
                     colors = ButtonDefaults.outlinedButtonColors(
                         contentColor = MaterialTheme.colorScheme.error,
                     ),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.6f)),
                 ) {
                     AppIcon(
                         resId = AppIcons.Delete,
@@ -200,7 +264,7 @@ fun JornadaDetailSheet(
     if (showDeleteConfirm) {
         ConfirmDialog(
             title = "Eliminar jornada",
-            message = "Se creará un respaldo local automático antes de eliminar la jornada del ${jornada.fecha}. ¿Querés continuar?",
+            message = "Se creará una copia local de seguridad antes de eliminar la jornada del ${UiFormatters.formatJornadaDateLong(jornada.fecha)}. ¿Querés continuar?",
             confirmLabel = "Eliminar",
             isDestructive = true,
             onConfirm = {
@@ -216,23 +280,31 @@ fun JornadaDetailSheet(
 private fun DetailRow(
     label: String,
     value: String,
-    highlight: Boolean = false,
+    tabular: Boolean = false,
+    valueError: Boolean = false,
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.Top,
     ) {
         Text(
             text = label,
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(0.9f),
         )
         Text(
             text = value,
-            style = if (highlight) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyMedium,
-            fontWeight = if (highlight) FontWeight.Bold else FontWeight.Medium,
-            color = if (highlight) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+            style = if (tabular) {
+                MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum")
+            } else {
+                MaterialTheme.typography.bodyMedium
+            },
+            fontWeight = FontWeight.Medium,
+            color = if (valueError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+            textAlign = TextAlign.End,
+            modifier = Modifier.weight(1.1f),
         )
     }
 }
