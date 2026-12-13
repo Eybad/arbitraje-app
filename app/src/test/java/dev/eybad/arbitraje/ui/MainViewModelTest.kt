@@ -10,12 +10,14 @@ import dev.eybad.arbitraje.data.io.SqliteDbRestorer
 import dev.eybad.arbitraje.data.prefs.AppTab
 import dev.eybad.arbitraje.data.prefs.PreferencesRepository
 import dev.eybad.arbitraje.data.prefs.StartupFilter
+import dev.eybad.arbitraje.domain.Certeza
 import dev.eybad.arbitraje.domain.DescuentoDraft
 import dev.eybad.arbitraje.domain.Estado
 import dev.eybad.arbitraje.domain.JornadaDraft
 import dev.eybad.arbitraje.ui.state.MainViewModel
 import dev.eybad.arbitraje.ui.state.PeriodFilterMode
 import dev.eybad.arbitraje.ui.state.SettingsDestination
+import dev.eybad.arbitraje.ui.state.UndoAction
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -435,6 +437,153 @@ class MainViewModelTest {
             assertTrue(succeeded)
             assertNull(capturedError)
             assertEquals("Concepto creado", harness.viewModel.uiState.value.snackbarMessage)
+        } finally {
+            harness.close()
+        }
+    }
+
+    @Test
+    fun drillDownToNonArbitratedEstadoShowsMatchesEvenWhenNonArbitratedIsOff() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val harness = createHarness(
+            dispatcher = dispatcher,
+            seed = { repo ->
+                repo.createJornada(
+                    JornadaDraft(
+                        fecha = "2026-05-10",
+                        estado = Estado.ARBITRADO,
+                        partidosTotal = 2.0,
+                        bruto = 200,
+                    ),
+                )
+                repo.createJornada(
+                    JornadaDraft(
+                        fecha = "2026-05-11",
+                        estado = Estado.LLUVIA,
+                        nota = "Tormenta",
+                    ),
+                )
+            },
+        )
+        try {
+            advanceUntilIdle()
+            harness.viewModel.toggleShowNonArbitrated()
+            advanceUntilIdle()
+            assertFalse(harness.viewModel.uiState.value.showNonArbitrated)
+            assertEquals(1, harness.viewModel.uiState.value.jornadas.size)
+
+            harness.viewModel.selectTab(AppTab.STATS)
+            harness.viewModel.drillDownToEstado(Estado.LLUVIA)
+            advanceUntilIdle()
+
+            val state = harness.viewModel.uiState.value
+            assertEquals(AppTab.JORNADAS, state.activeTab)
+            assertEquals(Estado.LLUVIA, state.estadoFilter)
+            assertTrue(state.showNonArbitrated)
+            assertEquals(1, state.jornadas.size)
+            assertEquals(Estado.LLUVIA, state.jornadas.first().estado)
+        } finally {
+            harness.close()
+        }
+    }
+
+    @Test
+    fun undoDeleteJornadaRestoresFullRecordWithoutDuplicateBackup() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        var createdId = 0L
+        val harness = createHarness(
+            dispatcher = dispatcher,
+            seed = { repo ->
+                val concepto = repo.listConceptos().first()
+                createdId = repo.createJornada(
+                    JornadaDraft(
+                        fecha = "2026-05-12",
+                        estado = Estado.ARBITRADO,
+                        partidosTotal = 3.0,
+                        rolesDetalle = "2c+1a",
+                        bruto = 300,
+                        certeza = Certeza.PROBABLE,
+                        nota = "Final regional",
+                        descuentos = listOf(
+                            DescuentoDraft(
+                                conceptoId = concepto.id,
+                                monto = 25,
+                                nota = "Cuota fija",
+                            ),
+                        ),
+                    ),
+                )
+            },
+        )
+        try {
+            advanceUntilIdle()
+            harness.viewModel.deleteJornada(createdId)
+            advanceUntilIdle()
+
+            val afterDelete = harness.viewModel.uiState.value
+            assertEquals(0, afterDelete.totalJornadasInDb)
+            val backupsAfterDelete = harness.backupManager.listLocalBackups().size
+            assertEquals(1, backupsAfterDelete)
+            val undoAction = afterDelete.snackbarEvent?.undoAction
+            assertTrue(undoAction is UndoAction.RestoreJornada)
+
+            harness.viewModel.performUndo(undoAction!!)
+            advanceUntilIdle()
+
+            val afterUndo = harness.viewModel.uiState.value
+            assertEquals(1, afterUndo.totalJornadasInDb)
+            assertEquals(backupsAfterDelete, harness.backupManager.listLocalBackups().size)
+            val restored = afterUndo.jornadas.first()
+            assertEquals("2026-05-12", restored.fecha)
+            assertEquals(300, restored.bruto)
+            assertEquals("2c+1a", restored.rolesDetalle)
+            assertEquals(Certeza.PROBABLE, restored.certeza)
+            assertEquals("Final regional", restored.nota)
+            assertEquals(1, restored.descuentos.size)
+            assertEquals(25, restored.descuentos.first().monto)
+            assertEquals("Cuota fija", restored.descuentos.first().nota)
+        } finally {
+            harness.close()
+        }
+    }
+
+    @Test
+    fun undoClearFiltersAndUndoDeactivateConceptoRestorePreviousState() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val harness = createHarness(dispatcher = dispatcher)
+        try {
+            advanceUntilIdle()
+            harness.viewModel.setEstadoFilter(Estado.LLUVIA)
+            harness.viewModel.setNotaQuery("cancha")
+            advanceUntilIdle()
+
+            harness.viewModel.clearFilters()
+            advanceUntilIdle()
+            val filterUndo = harness.viewModel.uiState.value.snackbarEvent?.undoAction
+            assertTrue(filterUndo is UndoAction.RestoreFilters)
+            assertNull(harness.viewModel.uiState.value.estadoFilter)
+
+            harness.viewModel.performUndo(filterUndo!!)
+            advanceUntilIdle()
+            assertEquals(Estado.LLUVIA, harness.viewModel.uiState.value.estadoFilter)
+            assertEquals("cancha", harness.viewModel.uiState.value.notaQuery)
+
+            val activeConcepto = harness.viewModel.uiState.value.conceptos.first { it.activo }
+            harness.viewModel.updateConcepto(
+                id = activeConcepto.id,
+                nombre = activeConcepto.nombre,
+                defaultMonto = activeConcepto.defaultMonto,
+                activo = false,
+                aliases = activeConcepto.aliases,
+            )
+            advanceUntilIdle()
+            val conceptoUndo = harness.viewModel.uiState.value.snackbarEvent?.undoAction
+            assertTrue(conceptoUndo is UndoAction.ReactivateConcepto)
+            assertFalse(harness.viewModel.uiState.value.conceptos.first { it.id == activeConcepto.id }.activo)
+
+            harness.viewModel.performUndo(conceptoUndo!!)
+            advanceUntilIdle()
+            assertTrue(harness.viewModel.uiState.value.conceptos.first { it.id == activeConcepto.id }.activo)
         } finally {
             harness.close()
         }

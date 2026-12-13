@@ -36,6 +36,26 @@ enum class SettingsDestination(val title: String) {
     ABOUT("Acerca de Arbitraje"),
 }
 
+sealed interface UndoAction {
+    data class RestoreJornada(val jornada: Jornada) : UndoAction
+    data class RestoreFilters(
+        val periodMode: PeriodFilterMode,
+        val customFrom: String?,
+        val customTo: String?,
+        val estadoFilter: Estado?,
+        val notaQuery: String,
+        val showNonArbitrated: Boolean,
+    ) : UndoAction
+    data class ReactivateConcepto(val concepto: ConceptoDescuento) : UndoAction
+}
+
+data class SnackbarEvent(
+    val id: Long,
+    val message: String,
+    val actionLabel: String? = null,
+    val undoAction: UndoAction? = null,
+)
+
 data class MainUiState(
     val isLoading: Boolean = true,
     val preferences: AppPreferences = AppPreferences(),
@@ -62,8 +82,11 @@ data class MainUiState(
     val settingsDestination: SettingsDestination? = null,
     val pendingImportPreview: ImportPreview? = null,
     val isImportBusy: Boolean = false,
-    val snackbarMessage: String? = null,
+    val snackbarEvent: SnackbarEvent? = null,
 ) {
+    val snackbarMessage: String?
+        get() = snackbarEvent?.message
+
     val showConceptosScreen: Boolean
         get() = settingsDestination == SettingsDestination.CONCEPTOS
 
