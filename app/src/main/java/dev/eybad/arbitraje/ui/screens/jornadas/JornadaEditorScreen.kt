@@ -224,7 +224,7 @@ fun JornadaEditorScreen(
     val applyRepeatLast: () -> Unit = {
         val template = lastArbitratedJornada
         if (template != null) {
-            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+            haptics.confirm()
             estadoName = Estado.ARBITRADO.name
             partidosText = template.partidosTotal?.let { Validation.formatPartidos(it) }.orEmpty()
             brutoText = template.bruto?.toString().orEmpty()
