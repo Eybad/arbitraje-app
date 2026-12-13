@@ -15,6 +15,7 @@ import dev.eybad.arbitraje.domain.Estado
 import dev.eybad.arbitraje.domain.JornadaDraft
 import dev.eybad.arbitraje.ui.state.MainViewModel
 import dev.eybad.arbitraje.ui.state.PeriodFilterMode
+import dev.eybad.arbitraje.ui.state.SettingsDestination
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -295,11 +296,145 @@ class MainViewModelTest {
 
             assertTrue(harness.viewModel.handleBack())
             assertFalse(harness.viewModel.uiState.value.showConceptosScreen)
+            assertEquals(SettingsDestination.ROOT, harness.viewModel.uiState.value.settingsDestination)
+
+            assertTrue(harness.viewModel.handleBack())
+            assertNull(harness.viewModel.uiState.value.settingsDestination)
 
             assertTrue(harness.viewModel.handleBack())
             assertEquals(AppTab.JORNADAS, harness.viewModel.uiState.value.activeTab)
 
             assertFalse(harness.viewModel.handleBack())
+        } finally {
+            harness.close()
+        }
+    }
+
+    @Test
+    fun secondaryFiltersApplyToJornadasWithoutPollutingPeriodStats() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val harness = createHarness(
+            dispatcher = dispatcher,
+            seed = { repo ->
+                repo.createJornada(
+                    JornadaDraft(
+                        fecha = "2026-05-10",
+                        estado = Estado.ARBITRADO,
+                        partidosTotal = 2.0,
+                        bruto = 200,
+                        nota = "Final",
+                    ),
+                )
+                repo.createJornada(
+                    JornadaDraft(
+                        fecha = "2026-05-11",
+                        estado = Estado.LLUVIA,
+                        nota = "Lluvia fuerte",
+                    ),
+                )
+            },
+        )
+        try {
+            advanceUntilIdle()
+            harness.viewModel.setEstadoFilter(Estado.LLUVIA)
+            advanceUntilIdle()
+
+            val state = harness.viewModel.uiState.value
+            assertEquals(1, state.jornadas.size)
+            assertEquals(Estado.LLUVIA, state.jornadas.first().estado)
+            assertEquals(0, state.jornadasSummary.neto)
+            assertEquals(2, state.periodJornadas.size)
+            assertEquals(200, state.stats.resumen.neto)
+            assertEquals(2, state.stats.conteoPorEstado.size)
+        } finally {
+            harness.close()
+        }
+    }
+
+    @Test
+    fun sixMonthAverageAndJumpToTodayWorkAsExpected() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val harness = createHarness(
+            dispatcher = dispatcher,
+            seed = { repo ->
+                repo.createJornada(
+                    JornadaDraft(
+                        fecha = "2026-05-10",
+                        estado = Estado.ARBITRADO,
+                        partidosTotal = 2.0,
+                        bruto = 200,
+                    ),
+                )
+                repo.createJornada(
+                    JornadaDraft(
+                        fecha = "2026-04-12",
+                        estado = Estado.ARBITRADO,
+                        partidosTotal = 3.0,
+                        bruto = 300,
+                    ),
+                )
+                repo.createJornada(
+                    JornadaDraft(
+                        fecha = "2026-03-14",
+                        estado = Estado.ARBITRADO,
+                        partidosTotal = 5.0,
+                        bruto = 500,
+                    ),
+                )
+            },
+        )
+        try {
+            advanceUntilIdle()
+            val state = harness.viewModel.uiState.value
+            assertEquals(400, state.sixMonthAverageNeto)
+            assertEquals("2026-05-10", state.lastArbitratedJornada?.fecha)
+
+            harness.viewModel.stepPeriod(-2)
+            advanceUntilIdle()
+            assertEquals(3, harness.viewModel.uiState.value.selectedMonth)
+
+            harness.viewModel.jumpToToday()
+            advanceUntilIdle()
+            assertEquals(2026, harness.viewModel.uiState.value.selectedYear)
+            assertEquals(5, harness.viewModel.uiState.value.selectedMonth)
+        } finally {
+            harness.close()
+        }
+    }
+
+    @Test
+    fun createConceptoInvokesOnSuccessAndDoesNotEmitGhostSnackbarOnInlineError() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val harness = createHarness(dispatcher = dispatcher)
+        try {
+            advanceUntilIdle()
+            var succeeded = false
+            var capturedError: String? = null
+
+            harness.viewModel.createConcepto(
+                nombre = "Asesoría",
+                defaultMonto = 10,
+                aliases = null,
+                onSuccess = { succeeded = true },
+                onError = { capturedError = it },
+            )
+            advanceUntilIdle()
+            assertFalse(succeeded)
+            assertTrue(!capturedError.isNullOrBlank())
+            assertNull(harness.viewModel.uiState.value.snackbarMessage)
+
+            capturedError = null
+            harness.viewModel.createConcepto(
+                nombre = "Arbitraje Extra",
+                defaultMonto = 15,
+                aliases = "extra",
+                onSuccess = { succeeded = true },
+                onError = { capturedError = it },
+            )
+            advanceUntilIdle()
+            assertTrue(succeeded)
+            assertNull(capturedError)
+            assertEquals("Concepto creado", harness.viewModel.uiState.value.snackbarMessage)
         } finally {
             harness.close()
         }

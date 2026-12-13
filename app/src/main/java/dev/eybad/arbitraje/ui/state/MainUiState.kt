@@ -10,6 +10,7 @@ import dev.eybad.arbitraje.domain.Jornada
 import dev.eybad.arbitraje.domain.JornadaFilter
 import dev.eybad.arbitraje.domain.StatsCalculator
 import dev.eybad.arbitraje.domain.StatsSnapshot
+import dev.eybad.arbitraje.domain.StatsSummary
 import java.time.LocalDate
 import java.time.YearMonth
 import java.util.Locale
@@ -26,6 +27,15 @@ enum class PeriodFilterMode(val label: String) {
     ALL("Todo"),
 }
 
+enum class SettingsDestination(val title: String) {
+    ROOT("Ajustes"),
+    DATA_BACKUPS("Datos y respaldos"),
+    CONCEPTOS("Conceptos de descuento"),
+    DEFAULTS("Registro y valores por defecto"),
+    APPEARANCE("Apariencia"),
+    ABOUT("Acerca de Arbitraje"),
+}
+
 data class MainUiState(
     val isLoading: Boolean = true,
     val preferences: AppPreferences = AppPreferences(),
@@ -39,17 +49,25 @@ data class MainUiState(
     val notaQuery: String = "",
     val showNonArbitrated: Boolean = true,
     val jornadas: List<Jornada> = emptyList(),
+    val jornadasSummary: StatsSummary = StatsCalculator.summarize(emptyList()),
+    val periodJornadas: List<Jornada> = emptyList(),
     val stats: StatsSnapshot = StatsCalculator.compute(emptyList()),
+    val sixMonthAverageNeto: Int? = null,
+    val lastArbitratedJornada: Jornada? = null,
     val conceptos: List<ConceptoDescuento> = emptyList(),
     val totalJornadasInDb: Int = 0,
     val localBackups: List<LocalBackupInfo> = emptyList(),
     val editorTarget: JornadaEditorTarget? = null,
     val detailJornadaId: Long? = null,
-    val showConceptosScreen: Boolean = false,
+    val settingsDestination: SettingsDestination? = null,
     val pendingImportPreview: ImportPreview? = null,
+    val isImportBusy: Boolean = false,
     val snackbarMessage: String? = null,
 ) {
-    val activeFilter: JornadaFilter
+    val showConceptosScreen: Boolean
+        get() = settingsDestination == SettingsDestination.CONCEPTOS
+
+    val periodFilter: JornadaFilter
         get() {
             val (from, to) = when (periodMode) {
                 PeriodFilterMode.CURRENT_MONTH -> {
@@ -66,16 +84,18 @@ data class MainUiState(
                 }
                 PeriodFilterMode.ALL -> null to null
             }
+            return JornadaFilter(fechaDesde = from, fechaHasta = to)
+        }
 
+    val activeFilter: JornadaFilter
+        get() {
+            val base = periodFilter
             val effectiveEstado = when {
                 estadoFilter != null -> estadoFilter
                 !showNonArbitrated -> Estado.ARBITRADO
                 else -> null
             }
-
-            return JornadaFilter(
-                fechaDesde = from,
-                fechaHasta = to,
+            return base.copy(
                 estado = effectiveEstado,
                 textoNota = notaQuery.trim().takeIf { it.isNotEmpty() },
             )
@@ -85,6 +105,7 @@ data class MainUiState(
         get() {
             val id = detailJornadaId ?: return null
             return jornadas.firstOrNull { it.id == id }
+                ?: periodJornadas.firstOrNull { it.id == id }
                 ?: stats.mejoresJornadas.firstOrNull { it.id == id }
         }
 
@@ -108,7 +129,7 @@ data class MainUiState(
     val hasActiveSecondaryFilters: Boolean
         get() = estadoFilter != null ||
             notaQuery.isNotBlank() ||
-            !showNonArbitrated ||
+            showNonArbitrated != preferences.showNonArbitratedDefault ||
             periodMode == PeriodFilterMode.CUSTOM_RANGE
 
     companion object {

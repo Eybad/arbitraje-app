@@ -1,9 +1,11 @@
 package dev.eybad.arbitraje.ui.screens.settings
 
 import android.os.Build
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -14,16 +16,22 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -33,32 +41,165 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.eybad.arbitraje.BuildConfig
+import dev.eybad.arbitraje.data.db.SchemaV2
 import dev.eybad.arbitraje.data.prefs.AppPalette
 import dev.eybad.arbitraje.data.prefs.ListDensity
 import dev.eybad.arbitraje.data.prefs.StartupFilter
 import dev.eybad.arbitraje.data.prefs.StartupTab
-import dev.eybad.arbitraje.data.prefs.TabLayoutMode
 import dev.eybad.arbitraje.data.prefs.ThemeMode
 import dev.eybad.arbitraje.domain.Estado
 import dev.eybad.arbitraje.ui.components.AppIcon
 import dev.eybad.arbitraje.ui.components.AppIcons
+import dev.eybad.arbitraje.ui.components.EstadoColorDot
+import dev.eybad.arbitraje.ui.components.SectionCard
+import dev.eybad.arbitraje.ui.format.UiFormatters
 import dev.eybad.arbitraje.ui.state.MainUiState
+import dev.eybad.arbitraje.ui.state.SettingsDestination
+import dev.eybad.arbitraje.ui.theme.LocalIsDarkTheme
+import dev.eybad.arbitraje.ui.theme.Palettes
+
+@Composable
+fun SettingsRootScreen(
+    state: MainUiState,
+    onNavigate: (SettingsDestination) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val prefs = state.preferences
+    val activeConceptos = state.conceptos.count { it.activo }
+    val latestBackup = state.localBackups.firstOrNull()
+    val dataSubtitle = if (latestBackup != null) {
+        "Último respaldo: ${UiFormatters.formatBackupTimestamp(latestBackup.lastModifiedMillis)}"
+    } else {
+        "${UiFormatters.formatInt(state.totalJornadasInDb)} jornadas · exportar e importar"
+    }
+    val appearanceColorLabel = if (prefs.useDynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        "Material You"
+    } else {
+        prefs.palette.label
+    }
+
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        SettingsCategoryRow(
+            iconRes = AppIcons.Database,
+            title = SettingsDestination.DATA_BACKUPS.title,
+            subtitle = dataSubtitle,
+            onClick = { onNavigate(SettingsDestination.DATA_BACKUPS) },
+        )
+        SettingsCategoryRow(
+            iconRes = AppIcons.Tag,
+            title = SettingsDestination.CONCEPTOS.title,
+            subtitle = "$activeConceptos activos de ${state.conceptos.size} · orden y montos por defecto",
+            onClick = { onNavigate(SettingsDestination.CONCEPTOS) },
+        )
+        SettingsCategoryRow(
+            iconRes = AppIcons.Tune,
+            title = SettingsDestination.DEFAULTS.title,
+            subtitle = "Moneda ${prefs.currencySymbol} · Inicio: ${prefs.startupFilter.label}",
+            onClick = { onNavigate(SettingsDestination.DEFAULTS) },
+        )
+        SettingsCategoryRow(
+            iconRes = AppIcons.Palette,
+            title = SettingsDestination.APPEARANCE.title,
+            subtitle = "${prefs.themeMode.label} · $appearanceColorLabel · ${prefs.listDensity.label}",
+            onClick = { onNavigate(SettingsDestination.APPEARANCE) },
+        )
+        SettingsCategoryRow(
+            iconRes = AppIcons.Info,
+            title = SettingsDestination.ABOUT.title,
+            subtitle = "v${BuildConfig.VERSION_NAME} · SQLite v${SchemaV2.SCHEMA_VERSION} · 100% offline",
+            onClick = { onNavigate(SettingsDestination.ABOUT) },
+        )
+        Spacer(modifier = Modifier.height(16.dp))
+    }
+}
+
+@Composable
+private fun SettingsCategoryRow(
+    iconRes: Int,
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit,
+) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Surface(
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.secondaryContainer,
+                contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                modifier = Modifier.size(40.dp),
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    AppIcon(
+                        resId = iconRes,
+                        contentDescription = null,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            }
+
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+
+            AppIcon(
+                resId = AppIcons.ChevronRight,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(20.dp),
+            )
+        }
+    }
+}
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun SettingsScreen(
+fun SettingsDefaultsScreen(
     state: MainUiState,
-    onOpenConceptos: () -> Unit,
-    onUpdateThemeMode: (ThemeMode) -> Unit,
-    onUpdateUseDynamicColor: (Boolean) -> Unit,
-    onUpdatePalette: (AppPalette) -> Unit,
     onUpdateCurrencySymbol: (String) -> Boolean,
-    onUpdateListDensity: (ListDensity) -> Unit,
-    onUpdateTabLayout: (TabLayoutMode) -> Unit,
-    onMoveTabOrder: (index: Int, delta: Int) -> Unit,
     onUpdateStartupTab: (StartupTab) -> Unit,
     onUpdateStartupFilter: (StartupFilter) -> Unit,
     onToggleFavoriteState: (Estado) -> Unit,
@@ -67,188 +208,270 @@ fun SettingsScreen(
     modifier: Modifier = Modifier,
 ) {
     val prefs = state.preferences
+    val focusManager = LocalFocusManager.current
     var currencyDraft by remember(prefs.currencySymbol) { mutableStateOf(prefs.currencySymbol) }
-    val supportsDynamicColor = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    val canApplyCurrency = currencyDraft.trim().isNotEmpty() && currencyDraft.trim() != prefs.currencySymbol
 
     Column(
         modifier = modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 10.dp),
+            .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        // Conceptos entry card
-        Card(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clickable(onClick = onOpenConceptos),
-            colors = CardDefaults.cardColors(
-                containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
-            ),
+        SectionCard(
+            title = "Moneda",
+            subtitle = "Símbolo visible en montos y reportes (1 a 6 caracteres)",
         ) {
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(14.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Conceptos de descuento",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                    )
-                    Text(
-                        text = "${state.conceptos.count { it.activo }} activos de ${state.conceptos.size} · orden y montos por defecto",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                AppIcon(
-                    resId = AppIcons.ChevronRight,
-                    contentDescription = "Abrir conceptos",
-                )
-            }
-        }
-
-        // Apariencia
-        SettingsSectionCard(title = "Apariencia") {
-            Text("Tema", style = MaterialTheme.typography.labelLarge)
-            Row(
-                modifier = Modifier.horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                val modes = listOf(
-                    ThemeMode.SYSTEM to "Sistema",
-                    ThemeMode.LIGHT to "Claro",
-                    ThemeMode.DARK to "Oscuro",
-                )
-                for ((mode, label) in modes) {
-                    FilterChip(
-                        selected = prefs.themeMode == mode,
-                        onClick = { onUpdateThemeMode(mode) },
-                        label = { Text(label) },
-                    )
-                }
-            }
-
-            SettingsSwitchRow(
-                title = "Color dinámico (Material You)",
-                subtitle = if (supportsDynamicColor) {
-                    "Usa los colores del fondo de pantalla"
-                } else {
-                    "Disponible desde Android 12 (API 31)"
-                },
-                checked = prefs.useDynamicColor && supportsDynamicColor,
-                enabled = supportsDynamicColor,
-                onCheckedChange = onUpdateUseDynamicColor,
-            )
-
-            Text("Paleta de color", style = MaterialTheme.typography.labelLarge)
-            Row(
-                modifier = Modifier.horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                for (palette in AppPalette.entries) {
-                    FilterChip(
-                        selected = prefs.palette == palette,
-                        onClick = { onUpdatePalette(palette) },
-                        label = { Text(palette.label) },
-                    )
-                }
-            }
-
-            HorizontalDivider()
-
-            Text("Símbolo de moneda (1 a 6 caracteres)", style = MaterialTheme.typography.labelLarge)
-            Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 OutlinedTextField(
                     value = currencyDraft,
                     onValueChange = { if (it.length <= 6) currencyDraft = it },
                     singleLine = true,
-                    modifier = Modifier.weight(1f),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(
+                        onDone = {
+                            if (canApplyCurrency) {
+                                onUpdateCurrencySymbol(currencyDraft)
+                                focusManager.clearFocus()
+                            }
+                        },
+                    ),
+                    modifier = Modifier.width(120.dp),
                 )
-                OutlinedButton(
-                    onClick = { onUpdateCurrencySymbol(currencyDraft) },
-                    enabled = currencyDraft.trim().isNotEmpty() && currencyDraft.trim() != prefs.currencySymbol,
+                FilledTonalButton(
+                    onClick = {
+                        onUpdateCurrencySymbol(currencyDraft)
+                        focusManager.clearFocus()
+                    },
+                    enabled = canApplyCurrency,
                 ) {
                     Text("Aplicar")
                 }
             }
+        }
 
-            Text("Densidad de lista", style = MaterialTheme.typography.labelLarge)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(
-                    selected = prefs.listDensity == ListDensity.CARDS,
-                    onClick = { onUpdateListDensity(ListDensity.CARDS) },
-                    label = { Text("Tarjetas") },
+        SectionCard(
+            title = "Inicio",
+            subtitle = "Estas opciones se aplican al abrir la app.",
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    text = "Pantalla inicial",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                FilterChip(
-                    selected = prefs.listDensity == ListDensity.COMPACT,
-                    onClick = { onUpdateListDensity(ListDensity.COMPACT) },
-                    label = { Text("Compacta") },
+                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                    StartupTab.entries.forEachIndexed { index, tab ->
+                        SegmentedButton(
+                            selected = prefs.startupTab == tab,
+                            onClick = { onUpdateStartupTab(tab) },
+                            shape = SegmentedButtonDefaults.itemShape(
+                                index = index,
+                                count = StartupTab.entries.size,
+                            ),
+                            icon = {},
+                        ) {
+                            Text(tab.label, maxLines = 1)
+                        }
+                    }
+                }
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    text = "Filtro inicial",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                    StartupFilter.entries.forEachIndexed { index, filter ->
+                        SegmentedButton(
+                            selected = prefs.startupFilter == filter,
+                            onClick = { onUpdateStartupFilter(filter) },
+                            shape = SegmentedButtonDefaults.itemShape(
+                                index = index,
+                                count = StartupFilter.entries.size,
+                            ),
+                            icon = {},
+                        ) {
+                            Text(
+                                text = filter.label,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
             }
         }
 
-        // Navegación
-        SettingsSectionCard(title = "Navegación e inicio") {
-            Text("Distribución de pestañas", style = MaterialTheme.typography.labelLarge)
-            Row(
-                modifier = Modifier.horizontalScroll(rememberScrollState()),
+        SectionCard(
+            title = "Registro y filtros",
+            subtitle = "Estados favoritos en el formulario (mín. 1)",
+        ) {
+            FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                val layouts = listOf(
-                    TabLayoutMode.THREE_TABS to "3 pestañas",
-                    TabLayoutMode.FOUR_TABS to "4 pestañas",
-                    TabLayoutMode.SINGLE_SCREEN to "1 pantalla",
-                )
-                for ((layout, label) in layouts) {
+                for (estado in Estado.entries) {
                     FilterChip(
-                        selected = prefs.tabLayout == layout,
-                        onClick = { onUpdateTabLayout(layout) },
-                        label = { Text(label) },
+                        selected = estado in prefs.favoriteStates,
+                        onClick = { onToggleFavoriteState(estado) },
+                        leadingIcon = { EstadoColorDot(estado = estado) },
+                        label = { Text(estado.label) },
                     )
                 }
             }
 
-            if (prefs.tabLayout != TabLayoutMode.SINGLE_SCREEN) {
-                Text("Orden de pestañas", style = MaterialTheme.typography.labelLarge)
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    prefs.tabOrder.forEachIndexed { index, tab ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                text = "${index + 1}. ${tab.label}",
-                                style = MaterialTheme.typography.bodyMedium,
-                            )
-                            Row {
-                                IconButton(
-                                    onClick = { onMoveTabOrder(index, -1) },
-                                    enabled = index > 0,
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+            SettingsSwitchRow(
+                title = "Mostrar detalles avanzados por defecto",
+                subtitle = "Expande roles/detalle y certeza al abrir el editor",
+                checked = prefs.showAdvancedFields,
+                onCheckedChange = onUpdateShowAdvancedFields,
+            )
+
+            SettingsSwitchRow(
+                title = "Incluir jornadas no arbitradas por defecto",
+                subtitle = "Muestra lluvia, descanso, no designado y otros en la lista",
+                checked = prefs.showNonArbitratedDefault,
+                onCheckedChange = onUpdateShowNonArbitratedDefault,
+            )
+        }
+
+        Spacer(modifier = Modifier.height(16.dp))
+    }
+}
+
+@Composable
+fun SettingsAppearanceScreen(
+    state: MainUiState,
+    onUpdateThemeMode: (ThemeMode) -> Unit,
+    onUpdateUseDynamicColor: (Boolean) -> Unit,
+    onUpdatePalette: (AppPalette) -> Unit,
+    onUpdateListDensity: (ListDensity) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val prefs = state.preferences
+    val supportsDynamicColor = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    val dynamicActive = supportsDynamicColor && prefs.useDynamicColor
+    val isDark = LocalIsDarkTheme.current
+
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        SectionCard(title = "Tema") {
+            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                ThemeMode.entries.forEachIndexed { index, mode ->
+                    SegmentedButton(
+                        selected = prefs.themeMode == mode,
+                        onClick = { onUpdateThemeMode(mode) },
+                        shape = SegmentedButtonDefaults.itemShape(
+                            index = index,
+                            count = ThemeMode.entries.size,
+                        ),
+                        icon = {},
+                    ) {
+                        Text(mode.label, maxLines = 1)
+                    }
+                }
+            }
+        }
+
+        SectionCard(title = "Color") {
+            SettingsSwitchRow(
+                title = "Color dinámico (Material You)",
+                subtitle = if (supportsDynamicColor) {
+                    "Usa los colores del fondo de pantalla"
+                } else {
+                    "Disponible a partir de Android 12"
+                },
+                checked = dynamicActive,
+                enabled = supportsDynamicColor,
+                onCheckedChange = onUpdateUseDynamicColor,
+            )
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .alpha(if (dynamicActive) 0.45f else 1f),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    text = "Paleta manual",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (dynamicActive) {
+                    Text(
+                        text = "Desactivá color dinámico para elegir una paleta manual.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+
+                val rows = AppPalette.entries.chunked(2)
+                for (rowPalettes in rows) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        for (palette in rowPalettes) {
+                            val selected = prefs.palette == palette && !dynamicActive
+                            val swatch = Palettes.swatchColorFor(palette, isDark)
+                            Surface(
+                                onClick = { if (!dynamicActive) onUpdatePalette(palette) },
+                                enabled = !dynamicActive,
+                                shape = RoundedCornerShape(12.dp),
+                                color = if (selected) {
+                                    MaterialTheme.colorScheme.primaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.surfaceContainerHigh
+                                },
+                                contentColor = if (selected) {
+                                    MaterialTheme.colorScheme.onPrimaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.onSurface
+                                },
+                                border = BorderStroke(
+                                    width = if (selected) 1.5.dp else 1.dp,
+                                    color = if (selected) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.outlineVariant
+                                    },
+                                ),
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    AppIcon(
-                                        resId = AppIcons.ArrowUp,
-                                        contentDescription = "Subir pestaña",
-                                        modifier = Modifier.size(18.dp),
+                                    Box(
+                                        modifier = Modifier
+                                            .size(18.dp)
+                                            .clip(CircleShape)
+                                            .background(swatch),
                                     )
-                                }
-                                IconButton(
-                                    onClick = { onMoveTabOrder(index, 1) },
-                                    enabled = index < prefs.tabOrder.lastIndex,
-                                ) {
-                                    AppIcon(
-                                        resId = AppIcons.ArrowDown,
-                                        contentDescription = "Bajar pestaña",
-                                        modifier = Modifier.size(18.dp),
+                                    Text(
+                                        text = palette.label,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
                                     )
                                 }
                             }
@@ -256,132 +479,87 @@ fun SettingsScreen(
                     }
                 }
             }
-
-            HorizontalDivider()
-
-            Text("Pantalla inicial", style = MaterialTheme.typography.labelLarge)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(
-                    selected = prefs.startupTab == StartupTab.JORNADAS,
-                    onClick = { onUpdateStartupTab(StartupTab.JORNADAS) },
-                    label = { Text("Jornadas") },
-                )
-                FilterChip(
-                    selected = prefs.startupTab == StartupTab.STATS,
-                    onClick = { onUpdateStartupTab(StartupTab.STATS) },
-                    label = { Text("Estadísticas") },
-                )
-            }
-
-            Text("Filtro inicial", style = MaterialTheme.typography.labelLarge)
-            Row(
-                modifier = Modifier.horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                val filters = listOf(
-                    StartupFilter.CURRENT_MONTH to "Mes actual",
-                    StartupFilter.CURRENT_YEAR to "Año actual",
-                    StartupFilter.ALL to "Todo",
-                )
-                for ((filter, label) in filters) {
-                    FilterChip(
-                        selected = prefs.startupFilter == filter,
-                        onClick = { onUpdateStartupFilter(filter) },
-                        label = { Text(label) },
-                    )
-                }
-            }
         }
 
-        // Flujo de carga y lista
-        SettingsSectionCard(title = "Registro y filtros") {
-            Text("Estados favoritos en formulario (mín. 1)", style = MaterialTheme.typography.labelLarge)
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                for (estado in Estado.entries) {
-                    FilterChip(
-                        selected = estado in prefs.favoriteStates,
-                        onClick = { onToggleFavoriteState(estado) },
-                        label = { Text(estado.label) },
-                    )
-                }
-            }
-
-            HorizontalDivider()
-
-            SettingsSwitchRow(
-                title = "Mostrar campos avanzados por defecto",
-                subtitle = "Expande roles/detalle y certeza al abrir el editor",
-                checked = prefs.showAdvancedFields,
-                enabled = true,
-                onCheckedChange = onUpdateShowAdvancedFields,
-            )
-
-            SettingsSwitchRow(
-                title = "Incluir jornadas no arbitradas por defecto",
-                subtitle = "Muestra lluvia, descanso, no designado, etc. en la lista",
-                checked = prefs.showNonArbitratedDefault,
-                enabled = true,
-                onCheckedChange = onUpdateShowNonArbitratedDefault,
-            )
-        }
-
-        // Info footer
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            colors = CardDefaults.cardColors(
-                containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.25f),
-            ),
+        SectionCard(
+            title = "Densidad de lista",
+            subtitle = "Cómo se muestran las jornadas en la pantalla principal",
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                Text(
-                    text = "Arbitraje v${BuildConfig.VERSION_NAME}",
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                Text(
-                    text = "Esquema SQLite v2 · ${state.totalJornadasInDb} jornadas almacenadas · 100% offline",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                ListDensity.entries.forEachIndexed { index, density ->
+                    SegmentedButton(
+                        selected = prefs.listDensity == density,
+                        onClick = { onUpdateListDensity(density) },
+                        shape = SegmentedButtonDefaults.itemShape(
+                            index = index,
+                            count = ListDensity.entries.size,
+                        ),
+                        icon = {},
+                    ) {
+                        Text(density.label, maxLines = 1)
+                    }
+                }
             }
         }
 
-        Spacer(modifier = Modifier.height(24.dp))
+        Spacer(modifier = Modifier.height(16.dp))
     }
 }
 
 @Composable
-private fun SettingsSectionCard(
-    title: String,
-    content: @Composable () -> Unit,
+fun SettingsAboutScreen(
+    state: MainUiState,
+    modifier: Modifier = Modifier,
 ) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
-        ),
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+        SectionCard(
+            title = "Arbitraje v${BuildConfig.VERSION_NAME}",
+            subtitle = "Registro personal de jornadas y estadísticas de arbitraje",
+        ) {
+            AboutLine("Versión de esquema SQLite", "v${SchemaV2.SCHEMA_VERSION}")
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            AboutLine("Jornadas almacenadas", UiFormatters.formatInt(state.totalJornadasInDb))
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            AboutLine("Conceptos configurados", UiFormatters.formatInt(state.conceptos.size))
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            AboutLine("Respaldos locales", UiFormatters.formatInt(state.localBackups.size))
+        }
+
+        SectionCard(
+            title = "Privacidad y compatibilidad",
         ) {
             Text(
-                text = title,
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
+                text = "100% offline, sin permiso de Internet ni telemetría. Tus datos se almacenan únicamente en este dispositivo en formato SQLite v2 compatible con la CLI Python.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            content()
         }
+    }
+}
+
+@Composable
+private fun AboutLine(label: String, value: String) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Text(
+            text = value,
+            style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
+            fontWeight = FontWeight.SemiBold,
+        )
     }
 }
 
@@ -390,15 +568,23 @@ private fun SettingsSwitchRow(
     title: String,
     subtitle: String,
     checked: Boolean,
-    enabled: Boolean,
     onCheckedChange: (Boolean) -> Unit,
+    enabled: Boolean = true,
 ) {
     Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
+        modifier = Modifier
+            .fillMaxWidth()
+            .alpha(if (enabled) 1f else 0.5f)
+            .clickable(
+                enabled = enabled,
+                role = Role.Switch,
+                onClick = { onCheckedChange(!checked) },
+            )
+            .padding(vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+        Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = title,
                 style = MaterialTheme.typography.bodyMedium,
@@ -412,8 +598,8 @@ private fun SettingsSwitchRow(
         }
         Switch(
             checked = checked,
-            onCheckedChange = onCheckedChange,
             enabled = enabled,
+            onCheckedChange = onCheckedChange,
         )
     }
 }

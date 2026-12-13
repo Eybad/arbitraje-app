@@ -123,4 +123,20 @@ class StatsCalculatorTest {
 
         assertEquals(listOf(1L, 2L), snapshot.mejoresJornadas.map { it.id })
     }
+
+    @Test
+    fun summarizeIgnoresNullBrutoInCountAndByDayGroupsChronologically() {
+        val j1 = jornada(id = 1, fecha = "2026-05-12", bruto = 200)
+        val j2 = jornada(id = 2, fecha = "2026-05-05", bruto = 150)
+        val jNull = jornada(id = 3, fecha = "2026-05-06", bruto = null)
+
+        val summary = StatsCalculator.summarize(listOf(j1, j2, jNull))
+        assertEquals(2, summary.jornadas)
+        assertEquals(350, summary.neto)
+        assertEquals(175, summary.promedioPorJornada)
+
+        val daily = StatsCalculator.byDay(StatsCalculator.filterValidMonetary(listOf(j1, j2, jNull)))
+        assertEquals(listOf("2026-05-05", "2026-05-12"), daily.map { it.periodo })
+        assertEquals(listOf(150, 200), daily.map { it.neto })
+    }
 }
