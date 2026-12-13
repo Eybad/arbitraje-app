@@ -1,6 +1,5 @@
 package dev.eybad.arbitraje.ui.screens.data
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -8,12 +7,15 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
@@ -27,10 +29,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.eybad.arbitraje.data.io.ImportMode
 import dev.eybad.arbitraje.data.io.ImportPreview
+import dev.eybad.arbitraje.ui.format.UiFormatters
 
 @Composable
 fun ImportPreviewDialog(
@@ -38,15 +44,21 @@ fun ImportPreviewDialog(
     onConfirmBundle: (ImportMode) -> Unit,
     onConfirmDatabase: () -> Unit,
     onDismiss: () -> Unit,
+    currentJornadasCount: Int = 0,
+    isBusy: Boolean = false,
 ) {
     when (preview) {
         is ImportPreview.BundlePreview -> BundleImportPreviewDialog(
             preview = preview,
+            currentJornadasCount = currentJornadasCount,
+            isBusy = isBusy,
             onConfirm = onConfirmBundle,
             onDismiss = onDismiss,
         )
         is ImportPreview.DatabasePreview -> DatabaseRestorePreviewDialog(
             preview = preview,
+            currentJornadasCount = currentJornadasCount,
+            isBusy = isBusy,
             onConfirm = onConfirmDatabase,
             onDismiss = onDismiss,
         )
@@ -56,87 +68,111 @@ fun ImportPreviewDialog(
 @Composable
 private fun BundleImportPreviewDialog(
     preview: ImportPreview.BundlePreview,
+    currentJornadasCount: Int,
+    isBusy: Boolean,
     onConfirm: (ImportMode) -> Unit,
     onDismiss: () -> Unit,
 ) {
     var selectedMode by remember(preview) { mutableStateOf(ImportMode.MERGE) }
+    val canConfirm = !isBusy && preview.validJornadas > 0
 
     AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Vista previa de importación") },
+        onDismissRequest = { if (!isBusy) onDismiss() },
+        title = { Text("Vista previa (${preview.sourceType.label})") },
         text = {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(max = 420.dp)
                     .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Text(
                     text = preview.sourceName,
                     style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.primary,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
                 )
 
-                SummaryLine("Jornadas válidas", preview.validJornadas.toString())
-                SummaryLine("Descuentos válidos", preview.validDescuentos.toString())
-                SummaryLine("Duplicadas detectadas", preview.duplicateCount.toString())
-                SummaryLine("Conceptos nuevos a crear", preview.newConceptos.size.toString())
+                SummaryLine("Jornadas válidas", UiFormatters.formatInt(preview.validJornadas))
+                SummaryLine("Descuentos", UiFormatters.formatInt(preview.totalDescuentos))
+                SummaryLine("Duplicadas exactas", UiFormatters.formatInt(preview.duplicateJornadas))
+                SummaryLine("Conceptos nuevos", UiFormatters.formatInt(preview.newConceptos.size))
 
                 if (preview.newConceptos.isNotEmpty()) {
                     Text(
-                        text = preview.newConceptos.joinToString(", "),
+                        text = "Se crearán conceptos: ${preview.newConceptos.joinToString(", ")}",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
 
-                HorizontalDivider()
+                if (preview.validJornadas == 0) {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = MaterialTheme.colorScheme.errorContainer,
+                        contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            text = "No se encontraron jornadas válidas para importar en este archivo.",
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.padding(10.dp),
+                        )
+                    }
+                }
+
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
                 Text(
                     text = "Modo de importación",
-                    style = MaterialTheme.typography.labelLarge,
+                    style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold,
                 )
 
                 ModeRadioRow(
                     selected = selectedMode == ImportMode.MERGE,
+                    enabled = !isBusy,
                     title = "Combinar (recomendado)",
-                    subtitle = "Omite duplicados exactos y conserva tus jornadas actuales.",
+                    subtitle = "Agrega las jornadas nuevas y omite duplicados exactos.",
                     onClick = { selectedMode = ImportMode.MERGE },
                 )
                 ModeRadioRow(
                     selected = selectedMode == ImportMode.REPLACE,
-                    title = "Reemplazar todo",
-                    subtitle = "Crea respaldo automático y reemplaza todas las jornadas actuales.",
+                    enabled = !isBusy,
+                    title = "Reemplazar base de datos",
+                    subtitle = "Reemplazará tus ${UiFormatters.formatInt(currentJornadasCount)} jornadas actuales por ${UiFormatters.formatInt(preview.validJornadas)} registros. Se guarda copia previa.",
                     onClick = { selectedMode = ImportMode.REPLACE },
                 )
 
                 if (preview.warnings.isNotEmpty()) {
-                    HorizontalDivider()
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     Text(
                         text = "Advertencias (${preview.warnings.size})",
                         style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.error,
+                        fontWeight = FontWeight.SemiBold,
                     )
                     Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.45f),
+                        shape = RoundedCornerShape(10.dp),
+                        color = MaterialTheme.colorScheme.errorContainer,
+                        contentColor = MaterialTheme.colorScheme.onErrorContainer,
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Column(
-                            modifier = Modifier.padding(8.dp),
+                            modifier = Modifier.padding(10.dp),
                             verticalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
-                            for (w in preview.warnings.take(30)) {
+                            for (warning in preview.warnings.take(30)) {
                                 Text(
-                                    text = "${w.rowRef}: ${w.message}",
+                                    text = "• $warning",
                                     style = MaterialTheme.typography.bodySmall,
                                 )
                             }
                             if (preview.warnings.size > 30) {
                                 Text(
-                                    text = "… y ${preview.warnings.size - 30} advertencias más.",
+                                    text = "… y ${preview.warnings.size - 30} más",
                                     style = MaterialTheme.typography.labelSmall,
                                 )
                             }
@@ -148,18 +184,34 @@ private fun BundleImportPreviewDialog(
         confirmButton = {
             TextButton(
                 onClick = { onConfirm(selectedMode) },
-                enabled = preview.validJornadas > 0 || selectedMode == ImportMode.REPLACE,
+                enabled = canConfirm,
                 colors = if (selectedMode == ImportMode.REPLACE) {
                     ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
                 } else {
                     ButtonDefaults.textButtonColors()
                 },
             ) {
-                Text(if (selectedMode == ImportMode.REPLACE) "Reemplazar" else "Importar")
+                if (isBusy) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(16.dp),
+                        strokeWidth = 2.dp,
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                }
+                Text(
+                    text = if (selectedMode == ImportMode.REPLACE) {
+                        "Reemplazar base de datos"
+                    } else {
+                        "Importar"
+                    },
+                )
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
+            TextButton(
+                onClick = onDismiss,
+                enabled = !isBusy,
+            ) {
                 Text("Cancelar")
             }
         },
@@ -169,54 +221,81 @@ private fun BundleImportPreviewDialog(
 @Composable
 private fun DatabaseRestorePreviewDialog(
     preview: ImportPreview.DatabasePreview,
+    currentJornadasCount: Int,
+    isBusy: Boolean,
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     val details = preview.details
     AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Restaurar base de datos") },
+        onDismissRequest = { if (!isBusy) onDismiss() },
+        title = { Text("Reemplazar base de datos") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 420.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
                 Text(
                     text = preview.sourceName,
                     style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.primary,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
                 )
-                SummaryLine("Versión de esquema", "v${details.schemaVersionFound}")
+
+                Text(
+                    text = "Restaurar este archivo reemplazará tus ${UiFormatters.formatInt(currentJornadasCount)} jornadas actuales por ${UiFormatters.formatInt(details.jornadasCount)} registros. Se guardará una copia local previa.",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+                SummaryLine("Versión de esquema", "v${details.sourceSchemaVersion}")
                 if (details.migratedFromV1) {
                     Surface(
-                        shape = RoundedCornerShape(8.dp),
+                        shape = RoundedCornerShape(10.dp),
                         color = MaterialTheme.colorScheme.secondaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier.fillMaxWidth(),
                     ) {
                         Text(
-                            text = "Migrada automáticamente de v1 a v2 (torneos conservados en notas).",
+                            text = "Base v1 detectada: se migró y validó a v2 automáticamente.",
                             style = MaterialTheme.typography.bodySmall,
-                            modifier = Modifier.padding(8.dp),
+                            modifier = Modifier.padding(10.dp),
                         )
                     }
                 }
-                SummaryLine("Jornadas", details.jornadasCount.toString())
-                SummaryLine("Descuentos", details.descuentosCount.toString())
-                SummaryLine("Conceptos", details.conceptosCount.toString())
-                HorizontalDivider()
-                Text(
-                    text = "Se creará un respaldo local automático de tu base actual antes de reemplazarla.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                SummaryLine("Jornadas en archivo", UiFormatters.formatInt(details.jornadasCount))
+                SummaryLine("Descuentos", UiFormatters.formatInt(details.descuentosCount))
+                SummaryLine("Conceptos", UiFormatters.formatInt(details.conceptosCount))
             }
         },
         confirmButton = {
             TextButton(
                 onClick = onConfirm,
-                colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                enabled = !isBusy,
+                colors = ButtonDefaults.textButtonColors(
+                    contentColor = MaterialTheme.colorScheme.error,
+                ),
             ) {
-                Text("Restaurar")
+                if (isBusy) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(16.dp),
+                        strokeWidth = 2.dp,
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                }
+                Text("Reemplazar base de datos")
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
+            TextButton(
+                onClick = onDismiss,
+                enabled = !isBusy,
+            ) {
                 Text("Cancelar")
             }
         },
@@ -227,17 +306,20 @@ private fun DatabaseRestorePreviewDialog(
 private fun SummaryLine(label: String, value: String) {
     Row(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
             text = label,
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f),
         )
         Text(
             text = value,
-            style = MaterialTheme.typography.bodyMedium,
+            style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
             fontWeight = FontWeight.SemiBold,
+            textAlign = TextAlign.End,
         )
     }
 }
@@ -245,6 +327,7 @@ private fun SummaryLine(label: String, value: String) {
 @Composable
 private fun ModeRadioRow(
     selected: Boolean,
+    enabled: Boolean,
     title: String,
     subtitle: String,
     onClick: () -> Unit,
@@ -252,17 +335,26 @@ private fun ModeRadioRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
+            .selectable(
+                selected = selected,
+                enabled = enabled,
+                role = Role.RadioButton,
+                onClick = onClick,
+            )
             .padding(vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
+        verticalAlignment = Alignment.Top,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        RadioButton(selected = selected, onClick = onClick)
-        Spacer(modifier = Modifier.width(6.dp))
-        Column {
+        RadioButton(
+            selected = selected,
+            enabled = enabled,
+            onClick = null,
+        )
+        Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = title,
                 style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.Medium,
+                fontWeight = FontWeight.SemiBold,
             )
             Text(
                 text = subtitle,

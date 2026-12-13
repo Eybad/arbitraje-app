@@ -1,5 +1,6 @@
 package dev.eybad.arbitraje.ui.screens.settings
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -10,21 +11,25 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -33,12 +38,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.eybad.arbitraje.domain.ConceptoDescuento
 import dev.eybad.arbitraje.domain.Validation
 import dev.eybad.arbitraje.domain.ValidationException
 import dev.eybad.arbitraje.ui.components.AppIcon
 import dev.eybad.arbitraje.ui.components.AppIcons
+import dev.eybad.arbitraje.ui.format.UiFormatters
+
+private const val MAX_MONTO_DIGITS = 9
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -47,16 +56,51 @@ fun ConceptosScreen(
     currencySymbol: String,
     onClose: () -> Unit,
     onCreateConcepto: (nombre: String, defaultMonto: Int, aliases: String?, onError: (String) -> Unit) -> Unit,
-    onUpdateConcepto: (id: Long, nombre: String, defaultMonto: Int, activo: Boolean, aliases: String?, onError: (String) -> Unit) -> Unit,
+    onUpdateConcepto: (
+        id: Long,
+        nombre: String,
+        defaultMonto: Int,
+        activo: Boolean,
+        aliases: String?,
+        onError: (String) -> Unit,
+    ) -> Unit,
     onSwapOrder: (idA: Long, idB: Long) -> Unit,
+    snackbarMessage: String? = null,
+    onClearSnackbar: () -> Unit = {},
+    onCreateConceptoWithResult: (
+        (nombre: String, defaultMonto: Int, aliases: String?, onSuccess: () -> Unit, onError: (String) -> Unit) -> Unit
+    )? = null,
+    onUpdateConceptoWithResult: (
+        (
+            id: Long,
+            nombre: String,
+            defaultMonto: Int,
+            activo: Boolean,
+            aliases: String?,
+            onSuccess: () -> Unit,
+            onError: (String) -> Unit,
+        ) -> Unit
+    )? = null,
 ) {
-    val ordered = remember(conceptos) {
-        conceptos.filter { it.activo } + conceptos.filter { !it.activo }
+    val activeList = remember(conceptos) {
+        conceptos.filter { it.activo }.sortedWith(compareBy<ConceptoDescuento> { it.orden ?: Int.MAX_VALUE }.thenBy { it.id })
     }
+    val inactiveList = remember(conceptos) {
+        conceptos.filter { !it.activo }.sortedWith(compareBy<ConceptoDescuento> { it.orden ?: Int.MAX_VALUE }.thenBy { it.id })
+    }
+
     var showCreateDialog by remember { mutableStateOf(false) }
     var editingConcepto by remember { mutableStateOf<ConceptoDescuento?>(null) }
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    LaunchedEffect(snackbarMessage) {
+        val msg = snackbarMessage ?: return@LaunchedEffect
+        snackbarHostState.showSnackbar(msg)
+        onClearSnackbar()
+    }
 
     Scaffold(
+        snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
         topBar = {
             TopAppBar(
                 title = { Text("Conceptos de descuento") },
@@ -82,105 +126,79 @@ fun ConceptosScreen(
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(innerPadding)
-                .padding(horizontal = 16.dp),
-            contentPadding = PaddingValues(top = 8.dp, bottom = 88.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+                .padding(innerPadding),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 96.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            itemsIndexed(items = ordered, key = { _, item -> item.id }) { index, concepto ->
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(
-                        containerColor = if (concepto.activo) {
-                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
-                        } else {
-                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.18f)
+            if (activeList.isNotEmpty()) {
+                item(key = "header_active", contentType = "section_header") {
+                    Text(
+                        text = "Activos (${activeList.size})",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(top = 4.dp),
+                    )
+                }
+                itemsIndexed(
+                    items = activeList,
+                    key = { _, c -> c.id },
+                    contentType = { _, _ -> "concepto" },
+                ) { index, concepto ->
+                    ConceptoRowCard(
+                        concepto = concepto,
+                        currencySymbol = currencySymbol,
+                        canMoveUp = index > 0,
+                        canMoveDown = index < activeList.lastIndex,
+                        onMoveUp = { onSwapOrder(concepto.id, activeList[index - 1].id) },
+                        onMoveDown = { onSwapOrder(concepto.id, activeList[index + 1].id) },
+                        onEdit = { editingConcepto = concepto },
+                        onToggleActive = { checked ->
+                            onUpdateConcepto(
+                                concepto.id,
+                                concepto.nombre,
+                                concepto.defaultMonto,
+                                checked,
+                                concepto.aliases,
+                            ) {}
                         },
-                    ),
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(2.dp),
-                        ) {
-                            Text(
-                                text = if (concepto.activo) concepto.nombre else "${concepto.nombre} (Inactivo)",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                color = if (concepto.activo) {
-                                    MaterialTheme.colorScheme.onSurface
-                                } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
-                                },
-                            )
-                            val meta = buildList {
-                                add("Default: ${concepto.defaultMonto} $currencySymbol")
-                                concepto.aliases?.takeIf { it.isNotBlank() }?.let { add("Alias: $it") }
-                            }.joinToString(" · ")
-                            Text(
-                                text = meta,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
+                    )
+                }
+            }
 
-                        IconButton(
-                            onClick = {
-                                if (index > 0) {
-                                    onSwapOrder(concepto.id, ordered[index - 1].id)
-                                }
-                            },
-                            enabled = index > 0,
-                        ) {
-                            AppIcon(
-                                resId = AppIcons.ArrowUp,
-                                contentDescription = "Subir",
-                                modifier = Modifier.size(18.dp),
-                            )
-                        }
-
-                        IconButton(
-                            onClick = {
-                                if (index < ordered.lastIndex) {
-                                    onSwapOrder(concepto.id, ordered[index + 1].id)
-                                }
-                            },
-                            enabled = index < ordered.lastIndex,
-                        ) {
-                            AppIcon(
-                                resId = AppIcons.ArrowDown,
-                                contentDescription = "Bajar",
-                                modifier = Modifier.size(18.dp),
-                            )
-                        }
-
-                        IconButton(onClick = { editingConcepto = concepto }) {
-                            AppIcon(
-                                resId = AppIcons.Edit,
-                                contentDescription = "Editar",
-                                modifier = Modifier.size(18.dp),
-                            )
-                        }
-
-                        Switch(
-                            checked = concepto.activo,
-                            onCheckedChange = { checked ->
-                                onUpdateConcepto(
-                                    concepto.id,
-                                    concepto.nombre,
-                                    concepto.defaultMonto,
-                                    checked,
-                                    concepto.aliases,
-                                ) {}
-                            },
-                        )
-                    }
+            if (inactiveList.isNotEmpty()) {
+                item(key = "header_inactive", contentType = "section_header") {
+                    Text(
+                        text = "Inactivos (${inactiveList.size})",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(top = 8.dp),
+                    )
+                }
+                itemsIndexed(
+                    items = inactiveList,
+                    key = { _, c -> c.id },
+                    contentType = { _, _ -> "concepto" },
+                ) { index, concepto ->
+                    ConceptoRowCard(
+                        concepto = concepto,
+                        currencySymbol = currencySymbol,
+                        canMoveUp = index > 0,
+                        canMoveDown = index < inactiveList.lastIndex,
+                        onMoveUp = { onSwapOrder(concepto.id, inactiveList[index - 1].id) },
+                        onMoveDown = { onSwapOrder(concepto.id, inactiveList[index + 1].id) },
+                        onEdit = { editingConcepto = concepto },
+                        onToggleActive = { checked ->
+                            onUpdateConcepto(
+                                concepto.id,
+                                concepto.nombre,
+                                concepto.defaultMonto,
+                                checked,
+                                concepto.aliases,
+                            ) {}
+                        },
+                    )
                 }
             }
         }
@@ -190,15 +208,17 @@ fun ConceptosScreen(
         ConceptoFormDialog(
             title = "Nuevo concepto",
             initialNombre = "",
-            initialDefaultMonto = 0,
+            initialDefaultMonto = "0",
             initialAliases = "",
             currencySymbol = currencySymbol,
             onDismiss = { showCreateDialog = false },
-            onSubmit = { nombre, monto, aliases, onErr ->
-                onCreateConcepto(nombre, monto, aliases) { err ->
-                    onErr(err)
+            onSave = { nombre, defaultMonto, aliases, onSuccess, onErr ->
+                if (onCreateConceptoWithResult != null) {
+                    onCreateConceptoWithResult(nombre, defaultMonto, aliases, onSuccess, onErr)
+                } else {
+                    onCreateConcepto(nombre, defaultMonto, aliases, onErr)
+                    onSuccess()
                 }
-                showCreateDialog = false
             },
         )
     }
@@ -207,17 +227,136 @@ fun ConceptosScreen(
         ConceptoFormDialog(
             title = "Editar concepto",
             initialNombre = target.nombre,
-            initialDefaultMonto = target.defaultMonto,
+            initialDefaultMonto = target.defaultMonto.toString(),
             initialAliases = target.aliases.orEmpty(),
             currencySymbol = currencySymbol,
             onDismiss = { editingConcepto = null },
-            onSubmit = { nombre, monto, aliases, onErr ->
-                onUpdateConcepto(target.id, nombre, monto, target.activo, aliases) { err ->
-                    onErr(err)
+            onSave = { nombre, defaultMonto, aliases, onSuccess, onErr ->
+                if (onUpdateConceptoWithResult != null) {
+                    onUpdateConceptoWithResult(
+                        target.id,
+                        nombre,
+                        defaultMonto,
+                        target.activo,
+                        aliases,
+                        onSuccess,
+                        onErr,
+                    )
+                } else {
+                    onUpdateConcepto(target.id, nombre, defaultMonto, target.activo, aliases, onErr)
+                    onSuccess()
                 }
-                editingConcepto = null
             },
         )
+    }
+}
+
+@Composable
+private fun ConceptoRowCard(
+    concepto: ConceptoDescuento,
+    currencySymbol: String,
+    canMoveUp: Boolean,
+    canMoveDown: Boolean,
+    onMoveUp: () -> Unit,
+    onMoveDown: () -> Unit,
+    onEdit: () -> Unit,
+    onToggleActive: (Boolean) -> Unit,
+) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(14.dp),
+        color = if (concepto.activo) {
+            MaterialTheme.colorScheme.surfaceContainerLow
+        } else {
+            MaterialTheme.colorScheme.surfaceContainerLowest
+        },
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = concepto.nombre,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (concepto.activo) {
+                        MaterialTheme.colorScheme.onSurface
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                Switch(
+                    checked = concepto.activo,
+                    onCheckedChange = onToggleActive,
+                )
+            }
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                val meta = buildString {
+                    append("Default: ${UiFormatters.formatMoney(concepto.defaultMonto, currencySymbol)}")
+                    concepto.aliases?.takeIf { it.isNotBlank() }?.let {
+                        append(" · Alias: $it")
+                    }
+                }
+                Text(
+                    text = meta,
+                    style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                IconButton(
+                    onClick = onMoveUp,
+                    enabled = canMoveUp,
+                    modifier = Modifier.size(40.dp),
+                ) {
+                    AppIcon(
+                        resId = AppIcons.ArrowUp,
+                        contentDescription = "Subir",
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+                IconButton(
+                    onClick = onMoveDown,
+                    enabled = canMoveDown,
+                    modifier = Modifier.size(40.dp),
+                ) {
+                    AppIcon(
+                        resId = AppIcons.ArrowDown,
+                        contentDescription = "Bajar",
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+                IconButton(
+                    onClick = onEdit,
+                    modifier = Modifier.size(40.dp),
+                ) {
+                    AppIcon(
+                        resId = AppIcons.Edit,
+                        contentDescription = "Editar concepto",
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -225,22 +364,29 @@ fun ConceptosScreen(
 private fun ConceptoFormDialog(
     title: String,
     initialNombre: String,
-    initialDefaultMonto: Int,
+    initialDefaultMonto: String,
     initialAliases: String,
     currencySymbol: String,
     onDismiss: () -> Unit,
-    onSubmit: (nombre: String, defaultMonto: Int, aliases: String?, onError: (String) -> Unit) -> Unit,
+    onSave: (
+        nombre: String,
+        defaultMonto: Int,
+        aliases: String?,
+        onSuccess: () -> Unit,
+        onError: (String) -> Unit,
+    ) -> Unit,
 ) {
     var nombre by remember(initialNombre) { mutableStateOf(initialNombre) }
-    var montoText by remember(initialDefaultMonto) { mutableStateOf(initialDefaultMonto.toString()) }
+    var montoText by remember(initialDefaultMonto) { mutableStateOf(initialDefaultMonto) }
     var aliases by remember(initialAliases) { mutableStateOf(initialAliases) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
+    var isSaving by remember { mutableStateOf(false) }
 
     AlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { if (!isSaving) onDismiss() },
         title = { Text(title) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedTextField(
                     value = nombre,
                     onValueChange = {
@@ -249,25 +395,28 @@ private fun ConceptoFormDialog(
                     },
                     label = { Text("Nombre") },
                     singleLine = true,
+                    enabled = !isSaving,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 OutlinedTextField(
                     value = montoText,
                     onValueChange = { input ->
-                        montoText = input.filter { it.isDigit() }
+                        montoText = input.filter { it.isDigit() }.take(MAX_MONTO_DIGITS)
                         errorMessage = null
                     },
                     label = { Text("Monto por defecto") },
                     suffix = { Text(currencySymbol) },
                     singleLine = true,
+                    enabled = !isSaving,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     modifier = Modifier.fillMaxWidth(),
                 )
                 OutlinedTextField(
                     value = aliases,
                     onValueChange = { aliases = it },
-                    label = { Text("Aliases (opcional, separados por coma)") },
+                    label = { Text("Aliases separados por coma (opcional)") },
                     singleLine = true,
+                    enabled = !isSaving,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 if (errorMessage != null) {
@@ -281,32 +430,48 @@ private fun ConceptoFormDialog(
         },
         confirmButton = {
             TextButton(
+                enabled = !isSaving,
                 onClick = {
-                    val trimmedName = nombre.trim()
-                    if (trimmedName.isEmpty()) {
-                        errorMessage = "El nombre es obligatorio"
-                        return@TextButton
-                    }
                     try {
+                        val cleanName = nombre.trim()
+                        if (cleanName.isEmpty()) {
+                            errorMessage = "El nombre no puede estar vacío"
+                            return@TextButton
+                        }
                         val parsedMonto = Validation.parseMonto(
                             montoText.ifBlank { "0" },
                             allowNull = false,
                             fieldLabel = "Monto por defecto",
                         )!!
                         val cleanAliases = aliases.trim().takeIf { it.isNotEmpty() }
-                        onSubmit(trimmedName, parsedMonto, cleanAliases) { err ->
-                            errorMessage = err
-                        }
+                        isSaving = true
+                        errorMessage = null
+                        onSave(
+                            cleanName,
+                            parsedMonto,
+                            cleanAliases,
+                            {
+                                isSaving = false
+                                onDismiss()
+                            },
+                            { err ->
+                                isSaving = false
+                                errorMessage = err
+                            },
+                        )
                     } catch (e: ValidationException) {
-                        errorMessage = e.message ?: "Monto inválido"
+                        errorMessage = e.message ?: "Datos inválidos"
                     }
                 },
             ) {
-                Text("Guardar")
+                Text(if (isSaving) "Guardando…" else "Guardar")
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
+            TextButton(
+                onClick = onDismiss,
+                enabled = !isSaving,
+            ) {
                 Text("Cancelar")
             }
         },
