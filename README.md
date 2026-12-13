@@ -1,16 +1,23 @@
-# Arbitraje (Android)
+<p align="center">
+  <img src="docs/logo.svg" alt="Arbitraje" width="96" height="96" />
+</p>
 
-App nativa Android offline, liviana y personalizable para registrar jornadas de arbitraje, analizar ingresos e intercambiar datos sin pérdidas con la CLI Python [`Eybad/arbitraje`](https://github.com/Eybad/arbitraje).
+<h1 align="center">Arbitraje (Android)</h1>
+
+<p align="center">
+  App nativa Android offline, liviana y personalizable para registrar jornadas de arbitraje, analizar ingresos e intercambiar datos sin pérdidas con la CLI Python <a href="https://github.com/Eybad/arbitraje"><code>Eybad/arbitraje</code></a>.
+</p>
 
 ## Características principales
 
 - **100% offline y privada:** cero permiso `INTERNET`, `allowBackup="false"`, sin analíticas ni servicios externos.
 - **Compatibilidad binaria SQLite v2:** abrí, editá y exportá el mismo archivo `arbitraje.db` usado en la CLI Python (con migración automática `v1 -> v2` y tabla `import_issues` preservada).
-- **Alta rápida en menos de 10 segundos:** fecha con accesos `Hoy`/`Ayer`, chips de estados favoritos, conceptos con monto por defecto pre-activados y cálculo de neto en vivo.
-- **Estadísticas e informes:** KPIs, gráfico de barras mensual/anual, descuentos por concepto, mejores jornadas y conteo por estado.
-- **Importación segura con vista previa:** `.db`, `.json` y `.xlsx` (incluyendo archivos de Excel/Google Sheets con `sharedStrings` y fechas seriales), con modo `MERGE` o `REPLACE` y respaldo local automático previo.
+- **Navegación operativa:** 2 pestañas diarias (`Jornadas` y `Estadísticas`), búsqueda en 1 toque desde la barra superior, exportación rápida del período y `Ajustes` organizados en 5 categorías.
+- **Alta rápida en menos de 10 segundos:** fecha con accesos `Hoy`/`Ayer`, atajo *«Repetir última jornada»*, guardado en 1 toque para estados no arbitrados, conceptos con monto por defecto pre-activados y cálculo de neto en vivo.
+- **Estadísticas e informes:** KPIs, gráfico de barras táctil con *scrubbing* (por jornada en `Mes`, comparativa *bullet* vs promedio de 6 meses cuando `N = 1`, mensual y anual), descuentos por concepto (Top 5 expandible), mejores jornadas y resumen por estado.
+- **Importación segura con vista previa:** `.db`, `.json` y `.xlsx` (incluyendo archivos de Excel/Google Sheets con `sharedStrings` y fechas seriales), con modo `MERGE` o `REPLACE`, detalle de impacto y respaldo local automático previo.
 - **Exportación de archivo único:** PDF imprimible (vía `PrintManager` offline), XLSX de 5 hojas, JSON, Markdown (`.md`) y respaldo `.db` consolidado.
-- **Personalizable:** tema claro/oscuro/sistema, Material You + 4 paletas, densidad de lista, 3 layouts de navegación, reordenamiento de pestañas, pestaña/filtro inicial, símbolo de moneda y gestor completo de conceptos de descuento.
+- **Personalizable:** tema claro/oscuro/sistema, Material You + 4 paletas, densidad de lista (Tarjetas/Compacta), filtro inicial, símbolo de moneda y gestor completo de conceptos de descuento.
 
 ## Compilación en GitHub Actions y firma Release
 
