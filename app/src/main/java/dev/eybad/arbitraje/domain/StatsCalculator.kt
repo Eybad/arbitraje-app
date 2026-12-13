@@ -20,6 +20,7 @@ object StatsCalculator {
         jornadas.filter { it.estado == Estado.ARBITRADO && it.bruto != null }
 
     fun summarize(validJornadas: List<Jornada>): StatsSummary {
+        var count = 0
         var partidosSum = 0.0
         var hasPartidos = false
         var brutoSum = 0
@@ -28,6 +29,7 @@ object StatsCalculator {
 
         for (j in validJornadas) {
             val b = j.bruto ?: continue
+            count++
             val d = j.totalDescuentos
             brutoSum += b
             descuentosSum += d
@@ -39,7 +41,6 @@ object StatsCalculator {
             }
         }
 
-        val count = validJornadas.size
         val netoSum = brutoSum - descuentosSum
         val partidos = if (hasPartidos) partidosSum else null
         val promJornada = if (count > 0) (netoSum.toDouble() / count).roundToInt() else null
@@ -60,6 +61,9 @@ object StatsCalculator {
             promedioPorPartido = promPartido,
         )
     }
+
+    fun byDay(validJornadas: List<Jornada>): List<PeriodStats> =
+        groupByPeriod(validJornadas) { it.fecha }
 
     fun byMonth(validJornadas: List<Jornada>): List<PeriodStats> =
         groupByPeriod(validJornadas) { it.fecha.take(7) }
