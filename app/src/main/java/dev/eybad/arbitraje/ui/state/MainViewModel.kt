@@ -15,7 +15,9 @@ import dev.eybad.arbitraje.data.io.MarkdownExporter
 import dev.eybad.arbitraje.data.io.XlsxExporter
 import dev.eybad.arbitraje.data.prefs.AppPalette
 import dev.eybad.arbitraje.data.prefs.AppTab
+import dev.eybad.arbitraje.data.prefs.CardStyle
 import dev.eybad.arbitraje.data.prefs.ListDensity
+import dev.eybad.arbitraje.data.prefs.MotionSpeed
 import dev.eybad.arbitraje.data.prefs.PreferencesRepository
 import dev.eybad.arbitraje.data.prefs.StartupFilter
 import dev.eybad.arbitraje.data.prefs.StartupTab
@@ -48,6 +50,7 @@ import java.nio.charset.StandardCharsets
 import java.time.Clock
 import java.time.LocalDate
 import java.time.YearMonth
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.roundToInt
 
 class MainViewModel(
@@ -61,6 +64,7 @@ class MainViewModel(
 ) {
     private val scope = CoroutineScope(SupervisorJob() + mainDispatcher)
     private var reloadJob: Job? = null
+    private val snackbarIdCounter = AtomicLong(0L)
 
     private val _uiState: MutableStateFlow<MainUiState>
     val uiState: StateFlow<MainUiState>
@@ -221,6 +225,19 @@ class MainViewModel(
         reloadJornadasAndStats()
     }
 
+    fun drillDownToEstado(estado: Estado) {
+        _uiState.update {
+            it.copy(
+                activeTab = AppTab.JORNADAS,
+                estadoFilter = estado,
+                notaQuery = "",
+                // Explicit state filter must remain visible even if non-arbitrated default is off.
+                showNonArbitrated = if (estado != Estado.ARBITRADO) true else it.showNonArbitrated,
+            )
+        }
+        reloadJornadasAndStats()
+    }
+
     fun setNotaQuery(query: String) {
         if (_uiState.value.notaQuery == query) return
         _uiState.update { it.copy(notaQuery = query) }
@@ -239,6 +256,16 @@ class MainViewModel(
     }
 
     fun clearFilters() {
+        val previous = _uiState.value
+        val hadFilters = previous.hasActiveSecondaryFilters
+        val snapshot = UndoAction.RestoreFilters(
+            periodMode = previous.periodMode,
+            customFrom = previous.customFrom,
+            customTo = previous.customTo,
+            estadoFilter = previous.estadoFilter,
+            notaQuery = previous.notaQuery,
+            showNonArbitrated = previous.showNonArbitrated,
+        )
         _uiState.update { state ->
             val nextPeriod = if (state.periodMode == PeriodFilterMode.CUSTOM_RANGE) {
                 mapStartupFilter(state.preferences.startupFilter)
@@ -252,6 +279,11 @@ class MainViewModel(
                 estadoFilter = null,
                 notaQuery = "",
                 showNonArbitrated = state.preferences.showNonArbitratedDefault,
+                snackbarEvent = if (hadFilters) {
+                    buildSnackbar("Filtros limpiados", actionLabel = "Deshacer", undoAction = snapshot)
+                } else {
+                    state.snackbarEvent
+                },
             )
         }
         reloadJornadasAndStats()
@@ -313,7 +345,9 @@ class MainViewModel(
                     it.copy(
                         editorTarget = null,
                         detailJornadaId = null,
-                        snackbarMessage = if (editId == null) "Jornada registrada" else "Jornada actualizada",
+                        snackbarEvent = buildSnackbar(
+                            if (editId == null) "Jornada registrada" else "Jornada actualizada",
+                        ),
                     )
                 }
                 reloadAll()
@@ -330,18 +364,27 @@ class MainViewModel(
     fun deleteJornada(id: Long) {
         scope.launch {
             try {
-                val deleted = withContext(ioDispatcher) {
-                    backupManager.createLocalBackup()
-                    repository.deleteJornada(id)
+                val (deleted, snapshot) = withContext(ioDispatcher) {
+                    val existing = repository.getJornadaById(id)
+                    if (existing != null) {
+                        backupManager.createLocalBackup()
+                    }
+                    val removed = repository.deleteJornada(id)
+                    removed to existing
                 }
                 _uiState.update {
+                    val event = when {
+                        deleted && snapshot != null -> buildSnackbar(
+                            message = "Jornada eliminada",
+                            actionLabel = "Deshacer",
+                            undoAction = UndoAction.RestoreJornada(snapshot),
+                        )
+                        deleted -> buildSnackbar("Jornada eliminada (respaldo local creado)")
+                        else -> buildSnackbar("No se encontró la jornada")
+                    }
                     it.copy(
                         detailJornadaId = if (it.detailJornadaId == id) null else it.detailJornadaId,
-                        snackbarMessage = if (deleted) {
-                            "Jornada eliminada (respaldo local creado)"
-                        } else {
-                            "No se encontró la jornada"
-                        },
+                        snackbarEvent = event,
                     )
                 }
                 reloadAll()
@@ -364,7 +407,7 @@ class MainViewModel(
                     repository.createConcepto(nombre, defaultMonto, aliases)
                 }
                 onSuccess()
-                reloadConceptosAndData("Concepto creado")
+                reloadConceptosAndData(buildSnackbar("Concepto creado"))
             } catch (e: ValidationException) {
                 val msg = e.message ?: "Datos de concepto inválidos"
                 if (onError != null) onError(msg) else showMessage(msg)
@@ -384,13 +427,24 @@ class MainViewModel(
         onSuccess: () -> Unit = {},
         onError: ((String) -> Unit)? = null,
     ) {
+        val previous = _uiState.value.conceptos.firstOrNull { it.id == id }
+        val wasDeactivated = previous != null && previous.activo && !activo
         scope.launch {
             try {
                 withContext(ioDispatcher) {
                     repository.updateConcepto(id, nombre, defaultMonto, activo, aliases)
                 }
                 onSuccess()
-                reloadConceptosAndData("Concepto actualizado")
+                val event = if (wasDeactivated && previous != null) {
+                    buildSnackbar(
+                        message = "Concepto desactivado",
+                        actionLabel = "Deshacer",
+                        undoAction = UndoAction.ReactivateConcepto(previous),
+                    )
+                } else {
+                    buildSnackbar("Concepto actualizado")
+                }
+                reloadConceptosAndData(event)
             } catch (e: ValidationException) {
                 val msg = e.message ?: "Datos de concepto inválidos"
                 if (onError != null) onError(msg) else showMessage(msg)
@@ -419,6 +473,16 @@ class MainViewModel(
     fun updateUseDynamicColor(enabled: Boolean) = preferencesRepository.setUseDynamicColor(enabled)
 
     fun updatePalette(palette: AppPalette) = preferencesRepository.setPalette(palette)
+
+    fun updateOledDarkBackground(enabled: Boolean) = preferencesRepository.setOledDarkBackground(enabled)
+
+    fun updateCardStyle(style: CardStyle) = preferencesRepository.setCardStyle(style)
+
+    fun updateMotionSpeed(speed: MotionSpeed) = preferencesRepository.setMotionSpeed(speed)
+
+    fun updateHapticsEnabled(enabled: Boolean) = preferencesRepository.setHapticsEnabled(enabled)
+
+    fun updateShowChartAverageLine(show: Boolean) = preferencesRepository.setShowChartAverageLine(show)
 
     fun updateCurrencySymbol(raw: String): Boolean = try {
         preferencesRepository.setCurrencySymbol(raw)
@@ -528,8 +592,10 @@ class MainViewModel(
                     it.copy(
                         pendingImportPreview = null,
                         isImportBusy = false,
-                        snackbarMessage = "Importadas ${result.insertedJornadas} jornadas" +
-                            if (result.skippedDuplicates > 0) " (${result.skippedDuplicates} duplicadas omitidas)" else "",
+                        snackbarEvent = buildSnackbar(
+                            "Importadas ${result.insertedJornadas} jornadas" +
+                                if (result.skippedDuplicates > 0) " (${result.skippedDuplicates} duplicadas omitidas)" else "",
+                        ),
                     )
                 }
                 reloadAll()
@@ -556,7 +622,7 @@ class MainViewModel(
                         isImportBusy = false,
                         detailJornadaId = null,
                         editorTarget = null,
-                        snackbarMessage = "Base de datos restaurada (respaldo local creado)",
+                        snackbarEvent = buildSnackbar("Base de datos restaurada (respaldo local creado)"),
                     )
                 }
                 reloadAll()
@@ -580,7 +646,7 @@ class MainViewModel(
                     it.copy(
                         detailJornadaId = null,
                         editorTarget = null,
-                        snackbarMessage = "Respaldo restaurado: ${backupFile.name}",
+                        snackbarEvent = buildSnackbar("Respaldo restaurado: ${backupFile.name}"),
                     )
                 }
                 reloadAll()
@@ -673,12 +739,70 @@ class MainViewModel(
     }
 
     fun showMessage(message: String) {
-        _uiState.update { it.copy(snackbarMessage = message) }
+        _uiState.update { it.copy(snackbarEvent = buildSnackbar(message)) }
     }
 
     fun clearSnackbar() {
-        _uiState.update { it.copy(snackbarMessage = null) }
+        _uiState.update { it.copy(snackbarEvent = null) }
     }
+
+    fun performUndo(action: UndoAction) {
+        when (action) {
+            is UndoAction.RestoreJornada -> {
+                scope.launch {
+                    try {
+                        withContext(ioDispatcher) {
+                            repository.restoreJornada(action.jornada)
+                        }
+                        _uiState.update {
+                            it.copy(snackbarEvent = buildSnackbar("Jornada restaurada"))
+                        }
+                        reloadAll()
+                    } catch (e: Exception) {
+                        showMessage(e.message ?: "No se pudo restaurar la jornada")
+                    }
+                }
+            }
+            is UndoAction.RestoreFilters -> {
+                _uiState.update {
+                    it.copy(
+                        periodMode = action.periodMode,
+                        customFrom = action.customFrom,
+                        customTo = action.customTo,
+                        estadoFilter = action.estadoFilter,
+                        notaQuery = action.notaQuery,
+                        showNonArbitrated = action.showNonArbitrated,
+                        snackbarEvent = null,
+                    )
+                }
+                reloadJornadasAndStats()
+            }
+            is UndoAction.ReactivateConcepto -> {
+                val c = action.concepto
+                scope.launch {
+                    try {
+                        withContext(ioDispatcher) {
+                            repository.updateConcepto(c.id, c.nombre, c.defaultMonto, true, c.aliases)
+                        }
+                        reloadConceptosAndData(buildSnackbar("Concepto reactivado"))
+                    } catch (e: Exception) {
+                        showMessage(e.message ?: "No se pudo reactivar el concepto")
+                    }
+                }
+            }
+        }
+    }
+
+    private fun buildSnackbar(
+        message: String,
+        actionLabel: String? = null,
+        undoAction: UndoAction? = null,
+    ): SnackbarEvent = SnackbarEvent(
+        id = snackbarIdCounter.incrementAndGet(),
+        message = message,
+        actionLabel = actionLabel,
+        undoAction = undoAction,
+    )
 
     fun reloadAll() {
         reloadJob?.cancel()
@@ -733,7 +857,7 @@ class MainViewModel(
         }
     }
 
-    private fun reloadConceptosAndData(message: String?) {
+    private fun reloadConceptosAndData(event: SnackbarEvent?) {
         reloadJob?.cancel()
         reloadJob = scope.launch {
             val state = _uiState.value
@@ -754,7 +878,7 @@ class MainViewModel(
                     sixMonthAverageNeto = data.sixMonthAverageNeto,
                     conceptos = conceptos,
                     lastArbitratedJornada = lastArbitrated,
-                    snackbarMessage = message ?: it.snackbarMessage,
+                    snackbarEvent = event ?: it.snackbarEvent,
                 )
             }
         }

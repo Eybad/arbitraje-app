@@ -134,6 +134,45 @@ class ArbitrajeRepository(
             db.delete("jornadas", "id = ?", arrayOf(id.toString())) > 0
         }
 
+    fun restoreJornada(jornada: Jornada): Long {
+        val draft = JornadaDraft(
+            fecha = jornada.fecha,
+            estado = jornada.estado,
+            partidosTotal = jornada.partidosTotal,
+            rolesDetalle = jornada.rolesDetalle,
+            bruto = jornada.bruto,
+            certeza = jornada.certeza,
+            nota = jornada.nota,
+            descuentos = jornada.descuentos.map {
+                DescuentoDraft(
+                    conceptoId = it.conceptoId,
+                    monto = it.monto,
+                    nota = it.nota,
+                )
+            },
+        )
+        val clean = Validation.validateJornadaDraft(draft)
+        val now = nowUtcIso()
+        return inTransaction { db ->
+            val values = ContentValues().apply {
+                put("fecha", clean.fecha)
+                put("estado", clean.estado.name)
+                putNullableDouble("partidos_total", clean.partidosTotal)
+                putNullableString("roles_detalle", clean.rolesDetalle)
+                putNullableInt("bruto", clean.bruto)
+                put("certeza", clean.certeza.name)
+                putNullableString("nota", clean.nota)
+                put("created_at", jornada.createdAt.ifBlank { now })
+                put("updated_at", now)
+            }
+            val jornadaId = db.insertOrThrow("jornadas", null, values)
+            if (clean.estado == Estado.ARBITRADO) {
+                insertDescuentos(db, jornadaId, clean.descuentos)
+            }
+            jornadaId
+        }
+    }
+
     fun listConceptos(onlyActive: Boolean = false): List<ConceptoDescuento> {
         val whereClause = if (onlyActive) "WHERE activo = 1" else ""
         val result = mutableListOf<ConceptoDescuento>()
