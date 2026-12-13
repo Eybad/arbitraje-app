@@ -36,6 +36,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.eybad.arbitraje.data.io.ImportMode
 import dev.eybad.arbitraje.data.io.ImportPreview
+import dev.eybad.arbitraje.data.io.ImportSourceType
 import dev.eybad.arbitraje.ui.format.UiFormatters
 
 @Composable
@@ -78,7 +79,7 @@ private fun BundleImportPreviewDialog(
 
     AlertDialog(
         onDismissRequest = { if (!isBusy) onDismiss() },
-        title = { Text("Vista previa (${preview.sourceType.label})") },
+        title = { Text("Vista previa (${sourceTypeLabel(preview.sourceType)})") },
         text = {
             Column(
                 modifier = Modifier
@@ -96,8 +97,8 @@ private fun BundleImportPreviewDialog(
                 )
 
                 SummaryLine("Jornadas válidas", UiFormatters.formatInt(preview.validJornadas))
-                SummaryLine("Descuentos", UiFormatters.formatInt(preview.totalDescuentos))
-                SummaryLine("Duplicadas exactas", UiFormatters.formatInt(preview.duplicateJornadas))
+                SummaryLine("Descuentos", UiFormatters.formatInt(preview.validDescuentos))
+                SummaryLine("Duplicadas exactas", UiFormatters.formatInt(preview.duplicateCount))
                 SummaryLine("Conceptos nuevos", UiFormatters.formatInt(preview.newConceptos.size))
 
                 if (preview.newConceptos.isNotEmpty()) {
@@ -166,7 +167,7 @@ private fun BundleImportPreviewDialog(
                         ) {
                             for (warning in preview.warnings.take(30)) {
                                 Text(
-                                    text = "• $warning",
+                                    text = "• ${warning.rowRef}: ${warning.message}",
                                     style = MaterialTheme.typography.bodySmall,
                                 )
                             }
@@ -253,7 +254,7 @@ private fun DatabaseRestorePreviewDialog(
 
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
-                SummaryLine("Versión de esquema", "v${details.sourceSchemaVersion}")
+                SummaryLine("Versión de esquema", "v${details.schemaVersionFound}")
                 if (details.migratedFromV1) {
                     Surface(
                         shape = RoundedCornerShape(10.dp),
@@ -363,4 +364,10 @@ private fun ModeRadioRow(
             )
         }
     }
+}
+
+private fun sourceTypeLabel(sourceType: ImportSourceType): String = when (sourceType) {
+    ImportSourceType.SQLITE_DB -> "SQLite"
+    ImportSourceType.JSON -> "JSON"
+    ImportSourceType.XLSX -> "XLSX"
 }
