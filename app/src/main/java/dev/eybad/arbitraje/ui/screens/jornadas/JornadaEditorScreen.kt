@@ -1,7 +1,14 @@
 package dev.eybad.arbitraje.ui.screens.jornadas
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -47,8 +54,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -67,6 +72,9 @@ import dev.eybad.arbitraje.ui.components.ConfirmDialog
 import dev.eybad.arbitraje.ui.components.EstadoColorDot
 import dev.eybad.arbitraje.ui.components.IsoDatePickerDialog
 import dev.eybad.arbitraje.ui.format.UiFormatters
+import dev.eybad.arbitraje.ui.theme.LocalMotionSpec
+import dev.eybad.arbitraje.ui.theme.cardBorderStroke
+import dev.eybad.arbitraje.ui.theme.rememberAppHaptics
 
 private const val MAX_MONTO_DIGITS = 9
 
@@ -91,7 +99,8 @@ fun JornadaEditorScreen(
     lastArbitratedJornada: Jornada? = null,
 ) {
     val isEditing = existingJornada != null
-    val haptics = LocalHapticFeedback.current
+    val haptics = rememberAppHaptics()
+    val motion = LocalMotionSpec.current
     val scrollState = rememberScrollState()
     val activeConceptos = remember(conceptos) { conceptos.filter { it.activo } }
 
@@ -282,7 +291,7 @@ fun JornadaEditorScreen(
                 )
                 validationError = null
                 isSaving = true
-                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                haptics.confirm()
                 onSave(existingJornada?.id, draft) { err ->
                     isSaving = false
                     validationError = err
@@ -308,7 +317,7 @@ fun JornadaEditorScreen(
                     }
                 },
                 actions = {
-                    FilledTonalButton(
+                    Button(
                         onClick = submitDraft,
                         enabled = !isSaving,
                         modifier = Modifier.padding(end = 8.dp),
@@ -349,9 +358,9 @@ fun JornadaEditorScreen(
             if (!isEditing && lastArbitratedJornada != null) {
                 Surface(
                     onClick = applyRepeatLast,
-                    shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.secondaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Row(
@@ -589,10 +598,17 @@ fun JornadaEditorScreen(
 
                     descuentoRows.forEachIndexed { index, row ->
                         Surface(
-                            shape = RoundedCornerShape(12.dp),
+                            shape = RoundedCornerShape(14.dp),
                             color = MaterialTheme.colorScheme.surfaceContainerLow,
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                            modifier = Modifier.fillMaxWidth(),
+                            border = cardBorderStroke(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .animateContentSize(
+                                    animationSpec = tween(
+                                        durationMillis = if (motion.enabled) motion.fastMs else 0,
+                                        easing = FastOutSlowInEasing,
+                                    ),
+                                ),
                         ) {
                             Column(
                                 modifier = Modifier.padding(12.dp),
@@ -612,11 +628,26 @@ fun JornadaEditorScreen(
                                     Switch(
                                         checked = row.enabled,
                                         onCheckedChange = { checked ->
+                                            haptics.lightTap()
                                             descuentoRows[index] = row.copy(enabled = checked)
                                         },
                                     )
                                 }
-                                if (row.enabled) {
+                                AnimatedVisibility(
+                                    visible = row.enabled,
+                                    enter = if (motion.enabled) {
+                                        expandVertically(tween(motion.fastMs, easing = FastOutSlowInEasing)) +
+                                            fadeIn(tween(motion.fastMs))
+                                    } else {
+                                        fadeIn(tween(0))
+                                    },
+                                    exit = if (motion.enabled) {
+                                        shrinkVertically(tween(motion.fastMs, easing = FastOutSlowInEasing)) +
+                                            fadeOut(tween(motion.fastMs))
+                                    } else {
+                                        fadeOut(tween(0))
+                                    },
+                                ) {
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -684,13 +715,20 @@ fun JornadaEditorScreen(
                                 text = "Resumen neto",
                                 style = MaterialTheme.typography.labelMedium,
                             )
+                            val breakdownText = when {
+                                liveBruto != null ->
+                                    "${UiFormatters.formatInt(liveBruto)} \u2212 ${UiFormatters.formatInt(liveDescuentos)}"
+                                liveDescuentos > 0 ->
+                                    "Ingresá el bruto · Desc ${UiFormatters.formatDiscount(liveDescuentos, preferences.currencySymbol)}"
+                                else -> "Ingresá el bruto"
+                            }
                             Text(
-                                text = "${liveBruto?.let { UiFormatters.formatInt(it) } ?: "-"} \u2212 ${UiFormatters.formatInt(liveDescuentos)}",
+                                text = breakdownText,
                                 style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
                             )
                         }
                         Text(
-                            text = liveNeto?.let { UiFormatters.formatMoney(it, preferences.currencySymbol) } ?: "-",
+                            text = liveNeto?.let { UiFormatters.formatMoney(it, preferences.currencySymbol) } ?: "—",
                             style = MaterialTheme.typography.titleLarge.copy(fontFeatureSettings = "tnum"),
                             fontWeight = FontWeight.Bold,
                         )
@@ -737,7 +775,21 @@ fun JornadaEditorScreen(
                 )
             }
 
-            if (advancedExpanded) {
+            AnimatedVisibility(
+                visible = advancedExpanded,
+                enter = if (motion.enabled) {
+                    expandVertically(tween(motion.fastMs, easing = FastOutSlowInEasing)) +
+                        fadeIn(tween(motion.fastMs))
+                } else {
+                    fadeIn(tween(0))
+                },
+                exit = if (motion.enabled) {
+                    shrinkVertically(tween(motion.fastMs, easing = FastOutSlowInEasing)) +
+                        fadeOut(tween(motion.fastMs))
+                } else {
+                    fadeOut(tween(0))
+                },
+            ) {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     OutlinedTextField(
                         value = rolesDetalle,

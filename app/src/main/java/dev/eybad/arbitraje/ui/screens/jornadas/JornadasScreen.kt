@@ -1,6 +1,5 @@
 package dev.eybad.arbitraje.ui.screens.jornadas
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -13,10 +12,13 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -24,8 +26,10 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -38,13 +42,21 @@ import dev.eybad.arbitraje.domain.Estado
 import dev.eybad.arbitraje.domain.Jornada
 import dev.eybad.arbitraje.domain.StatsSummary
 import dev.eybad.arbitraje.domain.Validation
+import dev.eybad.arbitraje.ui.components.AppIcon
+import dev.eybad.arbitraje.ui.components.AppIcons
 import dev.eybad.arbitraje.ui.components.EstadoBadge
 import dev.eybad.arbitraje.ui.components.FilterBar
 import dev.eybad.arbitraje.ui.components.KpiStrip
 import dev.eybad.arbitraje.ui.format.UiFormatters
 import dev.eybad.arbitraje.ui.state.MainUiState
 import dev.eybad.arbitraje.ui.state.PeriodFilterMode
+import dev.eybad.arbitraje.ui.theme.cardBorderStroke
 import java.time.LocalDate
+
+private val MONTH_SHORT_LABELS = listOf(
+    "ENE", "FEB", "MAR", "ABR", "MAY", "JUN",
+    "JUL", "AGO", "SEP", "OCT", "NOV", "DIC",
+)
 
 @Composable
 fun JornadasScreen(
@@ -58,6 +70,7 @@ fun JornadasScreen(
     onClearFilters: () -> Unit,
     onSelectJornada: (Long) -> Unit,
     modifier: Modifier = Modifier,
+    onOpenStats: (() -> Unit)? = null,
     listState: LazyListState = rememberLazyListState(),
     summary: StatsSummary = state.stats.resumen,
     todayIso: String = LocalDate.now().toString(),
@@ -85,6 +98,7 @@ fun JornadasScreen(
                 KpiStrip(
                     summary = summary,
                     currencySymbol = currency,
+                    onClick = onOpenStats,
                 )
                 FilterBar(
                     periodMode = state.periodMode,
@@ -128,8 +142,26 @@ fun JornadasScreen(
                             .fillMaxWidth()
                             .padding(horizontal = 20.dp, vertical = 48.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
+                        Surface(
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(56.dp),
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                AppIcon(
+                                    resId = if (state.totalJornadasInDb == 0) {
+                                        AppIcons.Calendar
+                                    } else {
+                                        AppIcons.Filter
+                                    },
+                                    contentDescription = null,
+                                    modifier = Modifier.size(26.dp),
+                                )
+                            }
+                        }
                         Text(
                             text = if (state.totalJornadasInDb == 0) {
                                 "Aún no hay jornadas registradas"
@@ -174,17 +206,23 @@ fun JornadasScreen(
                         JornadaCardRow(
                             jornada = jornada,
                             formattedDate = formattedDate,
+                            includeYear = includeYearInDates,
                             currencySymbol = currency,
                             onClick = { onSelectJornada(jornada.id) },
+                            modifier = Modifier.animateItem(),
                         )
                     } else {
-                        JornadaCompactRow(
-                            jornada = jornada,
-                            formattedDate = formattedDate,
-                            currencySymbol = currency,
-                            onClick = { onSelectJornada(jornada.id) },
-                        )
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        Column(modifier = Modifier.animateItem()) {
+                            JornadaCompactRow(
+                                jornada = jornada,
+                                formattedDate = formattedDate,
+                                currencySymbol = currency,
+                                onClick = { onSelectJornada(jornada.id) },
+                            )
+                            HorizontalDivider(
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+                            )
+                        }
                     }
                 }
             }
@@ -196,18 +234,24 @@ fun JornadasScreen(
 private fun JornadaCardRow(
     jornada: Jornada,
     formattedDate: String,
+    includeYear: Boolean,
     currencySymbol: String,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
+    val parsedDate = remember(jornada.fecha) {
+        runCatching { LocalDate.parse(jornada.fecha) }.getOrNull()
+    }
+
     Card(
         onClick = onClick,
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(14.dp),
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
             contentColor = MaterialTheme.colorScheme.onSurface,
         ),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        border = cardBorderStroke(),
     ) {
         Column(
             modifier = Modifier
@@ -218,46 +262,78 @@ private fun JornadaCardRow(
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalAlignment = Alignment.Top,
+                verticalAlignment = Alignment.CenterVertically,
             ) {
+                if (parsedDate != null) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        contentColor = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.width(48.dp),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(vertical = 6.dp, horizontal = 4.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(0.dp),
+                        ) {
+                            Text(
+                                text = parsedDate.dayOfMonth.toString(),
+                                style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                            )
+                            Text(
+                                text = MONTH_SHORT_LABELS[parsedDate.monthValue - 1],
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                }
+
                 Column(
                     modifier = Modifier.weight(1f),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    Text(
-                        text = formattedDate,
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         EstadoBadge(estado = jornada.estado, compact = true)
-                        if (jornada.estado == Estado.ARBITRADO) {
-                            val partidosText = jornada.partidosTotal?.let {
-                                "${Validation.formatPartidos(it)} part."
-                            }
-                            if (partidosText != null) {
-                                Text(
-                                    text = partidosText,
-                                    style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                )
-                            }
-                        }
-                        if (jornada.certeza != Certeza.CONFIRMADO) {
+                        if (includeYear && parsedDate != null) {
                             Text(
-                                text = "· ${jornada.certeza.label}",
-                                style = MaterialTheme.typography.labelSmall,
+                                text = parsedDate.year.toString(),
+                                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                            )
+                        } else if (parsedDate == null) {
+                            Text(
+                                text = formattedDate,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
                         }
+                    }
+                    val metaParts = buildList {
+                        if (jornada.estado == Estado.ARBITRADO) {
+                            jornada.partidosTotal?.let { add("${Validation.formatPartidos(it)} part.") }
+                        }
+                        if (jornada.certeza != Certeza.CONFIRMADO) {
+                            add(jornada.certeza.label)
+                        }
+                    }
+                    if (metaParts.isNotEmpty()) {
+                        Text(
+                            text = metaParts.joinToString(" · "),
+                            style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
                 }
 
@@ -340,7 +416,7 @@ private fun JornadaCompactRow(
             ) {
                 Text(
                     text = formattedDate,
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
