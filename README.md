@@ -21,12 +21,10 @@
 
 ## Compilación en GitHub Actions y firma Release
 
-El workflow [`.github/workflows/android.yml`](.github/workflows/android.yml) corre en cada `push`/`PR` a `main` y tags `v*`:
+Los workflows de GitHub Actions separan validación diaria y publicación:
 
-1. Ejecuta `testDebugUnitTest` (unitarios + Robolectric) y `lintDebug`.
-2. Si están configurados los 4 secrets de firma, compila un **Release APK firmado** con R8 (`isMinifyEnabled = true`, `isShrinkResources = true`).
-3. Si faltan secrets, compila automáticamente un **Debug APK** de respaldo.
-4. En tags `v*` (por ejemplo `v1.0.0`), publica el APK en GitHub Releases.
+1. [`.github/workflows/ci.yml`](.github/workflows/ci.yml) corre en `PR`/`push` a `main` (ignorando cambios solo de documentación): ejecuta `testDebugUnitTest`, `lintDebug` y compila un **Debug APK** (`Arbitraje Debug`, con `applicationIdSuffix = ".debug"`) que puede instalarse en paralelo sin tocar tu `arbitraje.db` productiva.
+2. [`.github/workflows/release.yml`](.github/workflows/release.yml) corre en tags SemVer `vX.Y.Z`: valida que el tag coincida con `versionName`, que el commit pertenezca a `main` y que estén los 4 secrets de firma (fail-closed), corre tests y lint, compila el **Release APK firmado** con R8 (`isMinifyEnabled = true`, `isShrinkResources = true`) y lo publica en GitHub Releases.
 
 ### Generar el keystore de firma (una sola vez)
 
