@@ -55,6 +55,7 @@ android {
             signingConfig = signingConfigs.findByName("release")
         }
         debug {
+            applicationIdSuffix = ".debug"
             versionNameSuffix = "-debug"
         }
     }
