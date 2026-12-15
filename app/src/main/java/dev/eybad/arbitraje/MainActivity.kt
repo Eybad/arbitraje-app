@@ -14,6 +14,7 @@ import androidx.activity.result.contract.ActivityResultContract
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -23,10 +24,20 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
@@ -38,18 +49,19 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -62,14 +74,24 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import androidx.lifecycle.lifecycleScope
 import dev.eybad.arbitraje.data.io.ExportFormat
@@ -101,8 +123,6 @@ import dev.eybad.arbitraje.ui.theme.ArbitrajeTheme
 import dev.eybad.arbitraje.ui.theme.LocalMotionSpec
 import dev.eybad.arbitraje.ui.theme.rememberAppHaptics
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.filter
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -555,11 +575,14 @@ private fun ArbitrajeRoot(
                     pageCount = { tabs.size },
                 )
                 val currentActiveTab by rememberUpdatedState(state.activeTab)
+                val visualTab by remember(pagerState, tabs) {
+                    derivedStateOf {
+                        tabs.getOrElse(pagerState.targetPage) { currentActiveTab }
+                    }
+                }
 
                 LaunchedEffect(pagerState) {
-                    snapshotFlow { pagerState.isScrollInProgress to pagerState.currentPage }
-                        .filter { (scrolling, _) -> !scrolling }
-                        .map { (_, page) -> page }
+                    snapshotFlow { pagerState.settledPage }
                         .collect { page ->
                             val targetTab = tabs.getOrNull(page) ?: return@collect
                             if (targetTab != currentActiveTab) {
@@ -594,7 +617,7 @@ private fun ArbitrajeRoot(
                     snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
                     topBar = {
                         AnimatedContent(
-                            targetState = state.activeTab == AppTab.JORNADAS && searchActive,
+                            targetState = visualTab == AppTab.JORNADAS && searchActive,
                             transitionSpec = {
                                 if (!motion.enabled) {
                                     fadeIn(tween(0)) togetherWith fadeOut(tween(0))
@@ -615,17 +638,17 @@ private fun ArbitrajeRoot(
                                     scrollBehavior = mainScrollBehavior,
                                     title = {
                                         Text(
-                                            text = if (state.activeTab == AppTab.JORNADAS) {
+                                            text = if (visualTab == AppTab.JORNADAS) {
                                                 "Arbitraje"
                                             } else {
-                                                state.activeTab.label
+                                                visualTab.label
                                             },
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
                                         )
                                     },
                                     actions = {
-                                        if (state.activeTab == AppTab.JORNADAS) {
+                                        if (visualTab == AppTab.JORNADAS) {
                                             IconButton(onClick = { searchActive = true }) {
                                                 AppIcon(
                                                     resId = AppIcons.Search,
@@ -700,44 +723,31 @@ private fun ArbitrajeRoot(
                         }
                     },
                     bottomBar = {
-                        NavigationBar {
-                            for (tab in AppTab.entries) {
-                                val selected = state.activeTab == tab
-                                NavigationBarItem(
-                                    selected = selected,
-                                    onClick = {
-                                        haptics.lightTap()
-                                        if (selected) {
-                                            coroutineScope.launch {
-                                                when (tab) {
-                                                    AppTab.JORNADAS -> jornadasListState.animateScrollToItem(0)
-                                                    AppTab.STATS -> statsListState.animateScrollToItem(0)
-                                                }
-                                            }
-                                        } else {
-                                            viewModel.selectTab(tab)
+                        SlidingNavigationBar(
+                            tabs = tabs,
+                            positionProvider = {
+                                (pagerState.currentPage + pagerState.currentPageOffsetFraction)
+                                    .coerceIn(0f, (tabs.lastIndex).coerceAtLeast(0).toFloat())
+                            },
+                            selectedTab = visualTab,
+                            onTabClick = { tab, alreadySelected ->
+                                haptics.lightTap()
+                                if (alreadySelected) {
+                                    coroutineScope.launch {
+                                        when (tab) {
+                                            AppTab.JORNADAS -> jornadasListState.animateScrollToItem(0)
+                                            AppTab.STATS -> statsListState.animateScrollToItem(0)
                                         }
-                                    },
-                                    icon = {
-                                        AppIcon(
-                                            resId = iconForTab(tab),
-                                            contentDescription = tab.label,
-                                        )
-                                    },
-                                    label = {
-                                        Text(
-                                            text = tab.label,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                    },
-                                )
-                            }
-                        }
+                                    }
+                                } else {
+                                    viewModel.selectTab(tab)
+                                }
+                            },
+                        )
                     },
                     floatingActionButton = {
                         AnimatedVisibility(
-                            visible = state.activeTab == AppTab.JORNADAS,
+                            visible = visualTab == AppTab.JORNADAS,
                             enter = if (motion.enabled) {
                                 scaleIn(tween(motion.fastMs, easing = FastOutSlowInEasing), initialScale = 0.85f) +
                                     fadeIn(tween(motion.fastMs))
@@ -916,6 +926,106 @@ private fun SearchTopAppBar(
             }
         },
     )
+}
+
+@Composable
+private fun SlidingNavigationBar(
+    tabs: List<AppTab>,
+    positionProvider: () -> Float,
+    selectedTab: AppTab,
+    onTabClick: (tab: AppTab, alreadySelected: Boolean) -> Unit,
+) {
+    val motion = LocalMotionSpec.current
+    val indicatorColor = MaterialTheme.colorScheme.secondaryContainer
+    val activeIconColor = MaterialTheme.colorScheme.onSecondaryContainer
+    val inactiveIconColor = MaterialTheme.colorScheme.onSurfaceVariant
+    val activeLabelColor = MaterialTheme.colorScheme.onSurface
+    val inactiveLabelColor = MaterialTheme.colorScheme.onSurfaceVariant
+
+    Surface(
+        color = NavigationBarDefaults.containerColor,
+        tonalElevation = NavigationBarDefaults.Elevation,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .windowInsetsPadding(NavigationBarDefaults.windowInsets)
+                .height(80.dp)
+                .drawBehind {
+                    if (tabs.isEmpty()) return@drawBehind
+                    val slotWidth = size.width / tabs.size.toFloat()
+                    val pillWidth = 64.dp.toPx()
+                    val pillHeight = 32.dp.toPx()
+                    val pillTop = 12.dp.toPx()
+                    val position = positionProvider()
+                    val centerX = slotWidth * (position + 0.5f)
+                    val left = centerX - pillWidth / 2f
+                    val radius = pillHeight / 2f
+                    drawRoundRect(
+                        color = indicatorColor,
+                        topLeft = Offset(left, pillTop),
+                        size = Size(pillWidth, pillHeight),
+                        cornerRadius = CornerRadius(radius, radius),
+                    )
+                },
+        ) {
+            Row(
+                modifier = Modifier.fillMaxSize(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                for (tab in tabs) {
+                    val isSelected = selectedTab == tab
+                    val iconTint by animateColorAsState(
+                        targetValue = if (isSelected) activeIconColor else inactiveIconColor,
+                        animationSpec = tween(durationMillis = if (motion.enabled) motion.fastMs else 0),
+                        label = "nav_icon_tint_${tab.name}",
+                    )
+                    val labelColor by animateColorAsState(
+                        targetValue = if (isSelected) activeLabelColor else inactiveLabelColor,
+                        animationSpec = tween(durationMillis = if (motion.enabled) motion.fastMs else 0),
+                        label = "nav_label_color_${tab.name}",
+                    )
+                    val interactionSource = remember(tab) { MutableInteractionSource() }
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .semantics { selected = isSelected }
+                            .clickable(
+                                interactionSource = interactionSource,
+                                indication = ripple(bounded = false, radius = 36.dp),
+                                role = Role.Tab,
+                                onClick = { onTabClick(tab, isSelected) },
+                            )
+                            .padding(top = 12.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Top,
+                    ) {
+                        Box(
+                            modifier = Modifier.size(width = 64.dp, height = 32.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            AppIcon(
+                                resId = iconForTab(tab),
+                                contentDescription = tab.label,
+                                tint = iconTint,
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = tab.label,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                            color = labelColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+        }
+    }
 }
 
 private enum class RootLayer {
