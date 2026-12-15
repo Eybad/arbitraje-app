@@ -55,8 +55,8 @@ enum class StartupFilter(val label: String) {
 
 data class AppPreferences(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
-    val useDynamicColor: Boolean = true,
-    val palette: AppPalette = AppPalette.EMERALD,
+    val useDynamicColor: Boolean = false,
+    val palette: AppPalette = AppPalette.MONOCHROME,
     val oledDarkBackground: Boolean = false,
     val cardStyle: CardStyle = CardStyle.TONAL,
     val motionSpeed: MotionSpeed = MotionSpeed.FAST,
@@ -199,12 +199,12 @@ class PreferencesRepository(context: Context) {
         val palette = if (rawPalette == LEGACY_PALETTE_AMBER) {
             AppPalette.MONOCHROME
         } else {
-            parseEnum(rawPalette, AppPalette.EMERALD)
+            parseEnum(rawPalette, AppPalette.MONOCHROME)
         }
 
         return AppPreferences(
             themeMode = parseEnum(prefs.getString(KEY_THEME_MODE, null), ThemeMode.SYSTEM),
-            useDynamicColor = prefs.getBoolean(KEY_USE_DYNAMIC_COLOR, true),
+            useDynamicColor = prefs.getBoolean(KEY_USE_DYNAMIC_COLOR, false),
             palette = palette,
             oledDarkBackground = prefs.getBoolean(KEY_OLED_DARK_BACKGROUND, false),
             cardStyle = parseEnum(prefs.getString(KEY_CARD_STYLE, null), CardStyle.TONAL),
