@@ -17,6 +17,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -53,6 +54,7 @@ fun JornadaDetailSheet(
     onDismiss: () -> Unit,
     onEdit: (Long) -> Unit,
     onDelete: (Long) -> Unit,
+    onDuplicate: ((Long) -> Unit)? = null,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var showDeleteConfirm by remember { mutableStateOf(false) }
@@ -255,6 +257,21 @@ fun JornadaDetailSheet(
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text("Editar")
+                }
+            }
+
+            if (onDuplicate != null) {
+                FilledTonalButton(
+                    onClick = { onDuplicate(jornada.id) },
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    AppIcon(
+                        resId = AppIcons.Repeat,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Duplicar para hoy")
                 }
             }
 

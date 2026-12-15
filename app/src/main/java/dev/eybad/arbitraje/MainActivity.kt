@@ -407,10 +407,20 @@ private fun ArbitrajeRoot(
                         when (target) {
                             JornadaEditorTarget.Create -> null
                             is JornadaEditorTarget.Edit -> viewModel.findJornadaForEditor(target.jornadaId)
+                            is JornadaEditorTarget.Duplicate -> null
+                        }
+                    }
+                    val template = remember(target, state.jornadas, state.periodJornadas) {
+                        when (target) {
+                            is JornadaEditorTarget.Duplicate -> viewModel.findJornadaForEditor(target.sourceJornadaId)
+                            JornadaEditorTarget.Create,
+                            is JornadaEditorTarget.Edit,
+                            -> null
                         }
                     }
                     JornadaEditorScreen(
                         existingJornada = existing,
+                        templateJornada = template,
                         conceptos = state.conceptos,
                         preferences = state.preferences,
                         todayIso = viewModel.todayIso(),
@@ -818,6 +828,7 @@ private fun ArbitrajeRoot(
             onDismiss = viewModel::closeDetail,
             onEdit = viewModel::openEditEditor,
             onDelete = viewModel::deleteJornada,
+            onDuplicate = viewModel::openDuplicateEditor,
         )
     }
 

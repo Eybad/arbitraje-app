@@ -18,7 +18,13 @@ import java.util.Locale
 sealed class JornadaEditorTarget {
     data object Create : JornadaEditorTarget()
     data class Edit(val jornadaId: Long) : JornadaEditorTarget()
+    data class Duplicate(val sourceJornadaId: Long) : JornadaEditorTarget()
 }
+
+data class PreviousPeriodComparison(
+    val label: String,
+    val previousNeto: Int,
+)
 
 enum class PeriodFilterMode(val label: String) {
     CURRENT_MONTH("Mes"),
@@ -73,6 +79,7 @@ data class MainUiState(
     val periodJornadas: List<Jornada> = emptyList(),
     val stats: StatsSnapshot = StatsCalculator.compute(emptyList()),
     val sixMonthAverageNeto: Int? = null,
+    val previousPeriodComparison: PreviousPeriodComparison? = null,
     val lastArbitratedJornada: Jornada? = null,
     val conceptos: List<ConceptoDescuento> = emptyList(),
     val totalJornadasInDb: Int = 0,
