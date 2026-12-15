@@ -23,14 +23,16 @@ class PreferencesRepositoryTest {
         repo.resetDefaults()
 
         val initial = repo.preferences.value
-        assertEquals(AppPalette.EMERALD, initial.palette)
+        assertFalse(initial.useDynamicColor)
+        assertEquals(AppPalette.MONOCHROME, initial.palette)
         assertFalse(initial.oledDarkBackground)
         assertEquals(CardStyle.TONAL, initial.cardStyle)
         assertEquals(MotionSpeed.FAST, initial.motionSpeed)
         assertTrue(initial.hapticsEnabled)
         assertTrue(initial.showChartAverageLine)
 
-        repo.setPalette(AppPalette.MONOCHROME)
+        repo.setUseDynamicColor(true)
+        repo.setPalette(AppPalette.EMERALD)
         repo.setOledDarkBackground(true)
         repo.setCardStyle(CardStyle.OUTLINED)
         repo.setMotionSpeed(MotionSpeed.REDUCED)
@@ -38,7 +40,8 @@ class PreferencesRepositoryTest {
         repo.setShowChartAverageLine(false)
 
         val reloaded = PreferencesRepository(context).preferences.value
-        assertEquals(AppPalette.MONOCHROME, reloaded.palette)
+        assertTrue(reloaded.useDynamicColor)
+        assertEquals(AppPalette.EMERALD, reloaded.palette)
         assertTrue(reloaded.oledDarkBackground)
         assertEquals(CardStyle.OUTLINED, reloaded.cardStyle)
         assertEquals(MotionSpeed.REDUCED, reloaded.motionSpeed)
