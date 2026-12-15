@@ -28,6 +28,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.DropdownMenu
@@ -56,8 +58,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -97,6 +101,8 @@ import dev.eybad.arbitraje.ui.theme.ArbitrajeTheme
 import dev.eybad.arbitraje.ui.theme.LocalMotionSpec
 import dev.eybad.arbitraje.ui.theme.rememberAppHaptics
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -533,6 +539,45 @@ private fun ArbitrajeRoot(
                 }
             }
             RootLayer.MAIN -> {
+                val tabs = AppTab.entries
+                val pagerState = rememberPagerState(
+                    initialPage = tabs.indexOf(state.activeTab).coerceAtLeast(0),
+                    pageCount = { tabs.size },
+                )
+                val currentActiveTab by rememberUpdatedState(state.activeTab)
+
+                LaunchedEffect(pagerState) {
+                    snapshotFlow { pagerState.isScrollInProgress to pagerState.currentPage }
+                        .filter { (scrolling, _) -> !scrolling }
+                        .map { (_, page) -> page }
+                        .collect { page ->
+                            val targetTab = tabs.getOrNull(page) ?: return@collect
+                            if (targetTab != currentActiveTab) {
+                                viewModel.selectTab(targetTab)
+                            }
+                        }
+                }
+
+                LaunchedEffect(state.activeTab) {
+                    val targetPage = tabs.indexOf(state.activeTab)
+                    if (
+                        targetPage >= 0 &&
+                        (pagerState.currentPage != targetPage || pagerState.currentPageOffsetFraction != 0f)
+                    ) {
+                        if (motion.enabled) {
+                            pagerState.animateScrollToPage(
+                                page = targetPage,
+                                animationSpec = tween(
+                                    durationMillis = motion.fastMs,
+                                    easing = FastOutSlowInEasing,
+                                ),
+                            )
+                        } else {
+                            pagerState.scrollToPage(targetPage)
+                        }
+                    }
+                }
+
                 val mainScrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
                 Scaffold(
                     modifier = Modifier.nestedScroll(mainScrollBehavior.nestedScrollConnection),
@@ -720,28 +765,14 @@ private fun ArbitrajeRoot(
                         }
                     },
                 ) { innerPadding ->
-                    val contentModifier = Modifier
-                        .fillMaxSize()
-                        .padding(innerPadding)
-
-                    AnimatedContent(
-                        targetState = state.activeTab,
-                        transitionSpec = {
-                            if (!motion.enabled) {
-                                fadeIn(tween(0)) togetherWith fadeOut(tween(0))
-                            } else {
-                                val dir = if (targetState.ordinal > initialState.ordinal) 1 else -1
-                                (slideInHorizontally(tween(motion.fastMs, easing = FastOutSlowInEasing)) {
-                                    (it / 12) * dir
-                                } + fadeIn(tween(motion.fastMs))) togetherWith
-                                    (slideOutHorizontally(tween(motion.fastMs, easing = FastOutSlowInEasing)) {
-                                        -(it / 12) * dir
-                                    } + fadeOut(tween(motion.fastMs)))
-                            }
-                        },
-                        label = "main_tab_transition",
-                    ) { tab ->
-                        when (tab) {
+                    HorizontalPager(
+                        state = pagerState,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(innerPadding),
+                    ) { page ->
+                        val pageModifier = Modifier.fillMaxSize()
+                        when (tabs[page]) {
                             AppTab.JORNADAS -> JornadasScreen(
                                 state = state,
                                 onSelectPeriodMode = viewModel::setPeriodMode,
@@ -757,7 +788,7 @@ private fun ArbitrajeRoot(
                                 summary = state.jornadasSummary,
                                 todayIso = viewModel.todayIso(),
                                 onJumpToToday = viewModel::jumpToToday,
-                                modifier = contentModifier,
+                                modifier = pageModifier,
                             )
                             AppTab.STATS -> StatsScreen(
                                 state = state,
@@ -771,7 +802,7 @@ private fun ArbitrajeRoot(
                                 sixMonthAverageNeto = state.sixMonthAverageNeto,
                                 todayIso = viewModel.todayIso(),
                                 onJumpToToday = viewModel::jumpToToday,
-                                modifier = contentModifier,
+                                modifier = pageModifier,
                             )
                         }
                     }

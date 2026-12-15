@@ -3,7 +3,6 @@ package dev.eybad.arbitraje.ui.components
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -49,7 +48,6 @@ import dev.eybad.arbitraje.ui.theme.LocalIsMonochromeTheme
 import dev.eybad.arbitraje.ui.theme.LocalMotionSpec
 import dev.eybad.arbitraje.ui.theme.LocalShowChartAverageLine
 import dev.eybad.arbitraje.ui.theme.Palettes
-import dev.eybad.arbitraje.ui.theme.rememberAppHaptics
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -84,7 +82,6 @@ fun SimpleBarChart(
     var internalSelected by remember(items) { mutableIntStateOf(items.lastIndex) }
     val safeIndex = (selectedIndex ?: internalSelected).coerceIn(0, items.lastIndex)
     val selected = items[safeIndex]
-    val haptics = rememberAppHaptics()
     val motion = LocalMotionSpec.current
     val currentSafeIndex by rememberUpdatedState(safeIndex)
     val currentOnSelect by rememberUpdatedState(onSelectIndex)
@@ -120,12 +117,9 @@ fun SimpleBarChart(
         }
     }
 
-    val selectSlot: (Int, Boolean) -> Unit = { tapped, withHaptic ->
+    val selectSlot: (Int) -> Unit = { tapped ->
         val clamped = tapped.coerceIn(0, items.lastIndex)
         if (clamped != currentSafeIndex) {
-            if (withHaptic) {
-                haptics.lightTap()
-            }
             internalSelected = clamped
             currentOnSelect?.invoke(clamped)
         }
@@ -245,17 +239,7 @@ fun SimpleBarChart(
                         if (items.isNotEmpty() && size.width > 0) {
                             val slotWidth = size.width.toFloat() / items.size.toFloat()
                             val tapped = (offset.x / slotWidth).toInt()
-                            selectSlot(tapped, false)
-                        }
-                    }
-                }
-                .pointerInput(items) {
-                    detectHorizontalDragGestures { change, _ ->
-                        change.consume()
-                        if (items.isNotEmpty() && size.width > 0) {
-                            val slotWidth = size.width.toFloat() / items.size.toFloat()
-                            val dragged = (change.position.x / slotWidth).toInt()
-                            selectSlot(dragged, true)
+                            selectSlot(tapped)
                         }
                     }
                 }
