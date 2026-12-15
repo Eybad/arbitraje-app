@@ -50,8 +50,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -84,6 +86,37 @@ private data class EditableDescuentoRow(
     val enabled: Boolean,
     val montoText: String,
     val nota: String,
+)
+
+private val EditableDescuentoListSaver = listSaver<SnapshotStateList<EditableDescuentoRow>, Any>(
+    save = { rows ->
+        buildList(rows.size * 5) {
+            rows.forEach { row ->
+                add(row.conceptoId)
+                add(row.conceptoNombre)
+                add(row.enabled)
+                add(row.montoText)
+                add(row.nota)
+            }
+        }
+    },
+    restore = { flat ->
+        mutableStateListOf<EditableDescuentoRow>().apply {
+            var i = 0
+            while (i + 4 < flat.size) {
+                add(
+                    EditableDescuentoRow(
+                        conceptoId = (flat[i] as Number).toLong(),
+                        conceptoNombre = flat[i + 1] as String,
+                        enabled = flat[i + 2] as Boolean,
+                        montoText = flat[i + 3] as String,
+                        nota = flat[i + 4] as String,
+                    ),
+                )
+                i += 5
+            }
+        }
+    },
 )
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -155,7 +188,7 @@ fun JornadaEditorScreen(
         }
     }
 
-    val descuentoRows = remember(existingJornada?.id) {
+    val descuentoRows = rememberSaveable(existingJornada?.id, saver = EditableDescuentoListSaver) {
         mutableStateListOf<EditableDescuentoRow>().apply { addAll(defaultDescuentoRows) }
     }
 

@@ -68,7 +68,7 @@ fun ConceptosScreen(
         defaultMonto: Int,
         activo: Boolean,
         aliases: String?,
-        onError: (String) -> Unit,
+        onError: ((String) -> Unit)?,
     ) -> Unit,
     onSwapOrder: (idA: Long, idB: Long) -> Unit,
     snackbarEvent: SnackbarEvent? = null,
@@ -201,7 +201,8 @@ fun ConceptosScreen(
                                 concepto.defaultMonto,
                                 checked,
                                 concepto.aliases,
-                            ) {}
+                                null,
+                            )
                         },
                         modifier = Modifier.animateItem(),
                     )
@@ -245,7 +246,8 @@ fun ConceptosScreen(
                                 concepto.defaultMonto,
                                 checked,
                                 concepto.aliases,
-                            ) {}
+                                null,
+                            )
                         },
                         modifier = Modifier.animateItem(),
                     )
