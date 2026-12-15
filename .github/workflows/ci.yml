@@ -36,25 +36,43 @@ jobs:
       - name: Set up Android SDK
         uses: android-actions/setup-android@v4
 
+      - name: Cache Android SDK 37.1 platform
+        id: cache-android-sdk
+        uses: actions/cache@v4
+        with:
+          path: |
+            ${{ env.ANDROID_HOME }}/platforms/android-37.1
+            ${{ env.ANDROID_HOME }}/platforms/android-37
+          key: android-sdk-${{ runner.os }}-37.1
+
       - name: Install Android SDK 37.1 and accept licenses
+        env:
+          SDK_CACHE_HIT: ${{ steps.cache-android-sdk.outputs.cache-hit }}
         run: |
           yes | sdkmanager --licenses > /dev/null || true
-          sdkmanager "platform-tools" "platforms;android-37.1" || \
-            sdkmanager "platform-tools" "platforms;android-37"
+          if [ "$SDK_CACHE_HIT" != "true" ]; then
+            sdkmanager "platform-tools" "platforms;android-37.1" || \
+              sdkmanager "platform-tools" "platforms;android-37"
+          fi
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v6
         with:
           gradle-version: "9.6.0"
 
-      - name: Run unit tests, lint and assemble preview/release APKs
+      - name: Run unit tests, lint and assemble APKs
         env:
           PR_NUMBER: ${{ github.event.pull_request.number }}
+          EVENT_NAME: ${{ github.event_name }}
         run: |
+          TASKS="testDebugUnitTest lintDebug assemblePreview"
+          if [ "$EVENT_NAME" != "pull_request" ]; then
+            TASKS="$TASKS assembleRelease"
+          fi
           if [ -x ./gradlew ]; then
-            ./gradlew testDebugUnitTest lintDebug assemblePreview assembleRelease --stacktrace
+            ./gradlew $TASKS --stacktrace
           else
-            gradle testDebugUnitTest lintDebug assemblePreview assembleRelease --stacktrace
+            gradle $TASKS --stacktrace
           fi
           APK=$(find app/build/outputs/apk/preview -name "*.apk" | head -n 1)
           test -n "$APK"
