@@ -125,6 +125,8 @@ import dev.eybad.arbitraje.ui.theme.ArbitrajeTheme
 import dev.eybad.arbitraje.ui.theme.LocalMotionSpec
 import dev.eybad.arbitraje.ui.theme.rememberAppHaptics
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -577,35 +579,17 @@ private fun ArbitrajeRoot(
                     pageCount = { tabs.size },
                 )
                 val currentActiveTab by rememberUpdatedState(state.activeTab)
-                var lastSyncedFromPager by remember { mutableStateOf<AppTab?>(null) }
+                var tabScrollJob by remember { mutableStateOf<Job?>(null) }
                 val visualTab by remember(pagerState, tabs) {
                     derivedStateOf {
                         tabs.getOrElse(pagerState.targetPage) { currentActiveTab }
                     }
                 }
 
-                LaunchedEffect(pagerState) {
-                    snapshotFlow { pagerState.settledPage }
-                        .collect { page ->
-                            val targetTab = tabs.getOrNull(page) ?: return@collect
-                            if (targetTab != currentActiveTab) {
-                                lastSyncedFromPager = targetTab
-                                viewModel.selectTab(targetTab)
-                            }
-                        }
-                }
-
-                LaunchedEffect(state.activeTab) {
-                    if (lastSyncedFromPager == state.activeTab) {
-                        lastSyncedFromPager = null
-                        return@LaunchedEffect
-                    }
-                    lastSyncedFromPager = null
-                    val targetPage = tabs.indexOf(state.activeTab)
-                    if (
-                        targetPage >= 0 &&
-                        (pagerState.currentPage != targetPage || pagerState.currentPageOffsetFraction != 0f)
-                    ) {
+                fun animateToPage(targetPage: Int) {
+                    if (targetPage !in tabs.indices) return
+                    tabScrollJob?.cancel()
+                    tabScrollJob = coroutineScope.launch {
                         if (motion.enabled) {
                             pagerState.animateScrollToPage(
                                 page = targetPage,
@@ -617,6 +601,28 @@ private fun ArbitrajeRoot(
                         } else {
                             pagerState.scrollToPage(targetPage)
                         }
+                    }
+                }
+
+                LaunchedEffect(pagerState) {
+                    snapshotFlow { pagerState.isScrollInProgress to pagerState.settledPage }
+                        .filter { (scrolling, _) -> !scrolling }
+                        .collect { (_, page) ->
+                            val targetTab = tabs.getOrNull(page) ?: return@collect
+                            if (targetTab != currentActiveTab) {
+                                viewModel.selectTab(targetTab)
+                            }
+                        }
+                }
+
+                LaunchedEffect(state.activeTab) {
+                    val targetPage = tabs.indexOf(state.activeTab)
+                    if (
+                        targetPage >= 0 &&
+                        !pagerState.isScrollInProgress &&
+                        pagerState.currentPage != targetPage
+                    ) {
+                        animateToPage(targetPage)
                     }
                 }
 
@@ -739,9 +745,12 @@ private fun ArbitrajeRoot(
                                     .coerceIn(0f, (tabs.lastIndex).coerceAtLeast(0).toFloat())
                             },
                             selectedTab = visualTab,
-                            onTabClick = { tab, alreadySelected ->
+                            onTabClick = { tab, _ ->
                                 haptics.lightTap()
-                                if (alreadySelected) {
+                                val targetPage = tabs.indexOf(tab)
+                                val alreadySettledHere =
+                                    !pagerState.isScrollInProgress && pagerState.currentPage == targetPage
+                                if (alreadySettledHere) {
                                     coroutineScope.launch {
                                         when (tab) {
                                             AppTab.JORNADAS -> jornadasListState.animateScrollToItem(0)
@@ -749,24 +758,8 @@ private fun ArbitrajeRoot(
                                         }
                                     }
                                 } else {
-                                    lastSyncedFromPager = null
-                                    val targetPage = tabs.indexOf(tab)
                                     viewModel.selectTab(tab)
-                                    if (state.activeTab == tab && targetPage >= 0) {
-                                        coroutineScope.launch {
-                                            if (motion.enabled) {
-                                                pagerState.animateScrollToPage(
-                                                    page = targetPage,
-                                                    animationSpec = spring(
-                                                        dampingRatio = Spring.DampingRatioNoBouncy,
-                                                        stiffness = Spring.StiffnessMediumLow,
-                                                    ),
-                                                )
-                                            } else {
-                                                pagerState.scrollToPage(targetPage)
-                                            }
-                                        }
-                                    }
+                                    animateToPage(targetPage)
                                 }
                             },
                         )
