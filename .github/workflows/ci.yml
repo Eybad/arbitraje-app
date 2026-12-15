@@ -48,6 +48,8 @@ jobs:
           gradle-version: "9.6.0"
 
       - name: Run unit tests, lint and assemble preview/release APKs
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
           if [ -x ./gradlew ]; then
             ./gradlew testDebugUnitTest lintDebug assemblePreview assembleRelease --stacktrace
@@ -56,8 +58,14 @@ jobs:
           fi
           APK=$(find app/build/outputs/apk/preview -name "*.apk" | head -n 1)
           test -n "$APK"
+          VERSION=$(grep -m1 'versionName' app/build.gradle.kts | sed -E 's/.*"([^"]+)".*/\1/')
+          test -n "$VERSION"
           SHORT_SHA=$(printf '%.7s' "$GITHUB_SHA")
-          OUT_APK="$RUNNER_TEMP/arbitraje-${SHORT_SHA}-preview.apk"
+          if [ -n "$PR_NUMBER" ]; then
+            OUT_APK="$RUNNER_TEMP/arbitraje-v${VERSION}-pr${PR_NUMBER}-${SHORT_SHA}-preview.apk"
+          else
+            OUT_APK="$RUNNER_TEMP/arbitraje-v${VERSION}+${SHORT_SHA}-preview.apk"
+          fi
           cp "$APK" "$OUT_APK"
           ls -lh "$OUT_APK"
           echo "apk_path=$OUT_APK" >> "$GITHUB_ENV"
