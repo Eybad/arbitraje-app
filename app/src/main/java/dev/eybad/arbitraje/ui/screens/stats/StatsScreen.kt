@@ -72,6 +72,7 @@ import dev.eybad.arbitraje.ui.theme.LocalMotionSpec
 import dev.eybad.arbitraje.ui.theme.cardBorderStroke
 import dev.eybad.arbitraje.ui.theme.rememberAppHaptics
 import java.time.LocalDate
+import kotlin.math.roundToInt
 
 private const val DEFAULT_TOP_DISCOUNTS = 5
 
@@ -251,12 +252,26 @@ fun StatsScreen(
                                     overflow = TextOverflow.Ellipsis,
                                 )
                             }
-                            Text(
-                                text = UiFormatters.formatMoney(animatedNeto, currency),
-                                style = MaterialTheme.typography.headlineSmall.copy(fontFeatureSettings = "tnum"),
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                            )
+                            Column(horizontalAlignment = Alignment.End) {
+                                Text(
+                                    text = UiFormatters.formatMoney(animatedNeto, currency),
+                                    style = MaterialTheme.typography.headlineSmall.copy(fontFeatureSettings = "tnum"),
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                )
+                                val comparison = state.previousPeriodComparison
+                                val deltaText = comparison?.let {
+                                    UiFormatters.formatDeltaPercent(summary.neto, it.previousNeto)
+                                }
+                                if (comparison != null && deltaText != null) {
+                                    Text(
+                                        text = "$deltaText vs ${comparison.label}",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                        fontWeight = FontWeight.Medium,
+                                        maxLines = 1,
+                                    )
+                                }
+                            }
                         }
                     }
 
@@ -510,10 +525,16 @@ fun StatsScreen(
             }
 
             if (stats.conteoPorEstado.isNotEmpty()) {
+                val totalEstados = stats.conteoPorEstado.sumOf { it.cantidad }
                 item(key = "estado_summary", contentType = "estados") {
                     SectionCard(title = "Resumen por estado") {
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             for (entry in stats.conteoPorEstado) {
+                                val pct = if (totalEstados > 0) {
+                                    ((entry.cantidad.toDouble() / totalEstados.toDouble()) * 100.0).roundToInt()
+                                } else {
+                                    0
+                                }
                                 val rowModifier = Modifier
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(10.dp))
@@ -535,7 +556,7 @@ fun StatsScreen(
                                 ) {
                                     EstadoBadge(estado = entry.estado)
                                     Row(
-                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                     ) {
                                         Text(
@@ -543,6 +564,13 @@ fun StatsScreen(
                                             style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
                                             fontWeight = FontWeight.SemiBold,
                                         )
+                                        if (totalEstados > 0) {
+                                            Text(
+                                                text = "$pct%",
+                                                style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        }
                                         if (onDrillDownEstado != null) {
                                             AppIcon(
                                                 resId = AppIcons.ChevronRight,

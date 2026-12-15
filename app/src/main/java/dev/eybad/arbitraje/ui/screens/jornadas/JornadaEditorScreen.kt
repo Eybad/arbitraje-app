@@ -130,31 +130,34 @@ fun JornadaEditorScreen(
     onClose: () -> Unit,
     onSave: (editId: Long?, draft: JornadaDraft, onError: (String) -> Unit) -> Unit,
     lastArbitratedJornada: Jornada? = null,
+    templateJornada: Jornada? = null,
 ) {
     val isEditing = existingJornada != null
+    val prefillSource = existingJornada ?: templateJornada
+    val editorSessionKey = existingJornada?.id ?: templateJornada?.id?.let { -it } ?: 0L
     val haptics = rememberAppHaptics()
     val motion = LocalMotionSpec.current
     val scrollState = rememberScrollState()
     val activeConceptos = remember(conceptos) { conceptos.filter { it.activo } }
 
     val initialFecha = existingJornada?.fecha ?: todayIso
-    val initialEstado = existingJornada?.estado ?: Estado.ARBITRADO
-    val initialPartidos = existingJornada?.partidosTotal?.let { Validation.formatPartidos(it) }.orEmpty()
-    val initialBruto = existingJornada?.bruto?.toString().orEmpty()
-    val initialNota = existingJornada?.nota.orEmpty()
-    val initialRoles = existingJornada?.rolesDetalle.orEmpty()
-    val initialCerteza = existingJornada?.certeza ?: Certeza.CONFIRMADO
+    val initialEstado = prefillSource?.estado ?: Estado.ARBITRADO
+    val initialPartidos = prefillSource?.partidosTotal?.let { Validation.formatPartidos(it) }.orEmpty()
+    val initialBruto = prefillSource?.bruto?.toString().orEmpty()
+    val initialNota = prefillSource?.nota.orEmpty()
+    val initialRoles = prefillSource?.rolesDetalle.orEmpty()
+    val initialCerteza = prefillSource?.certeza ?: Certeza.CONFIRMADO
 
-    var fecha by rememberSaveable(existingJornada?.id) { mutableStateOf(initialFecha) }
-    var estadoName by rememberSaveable(existingJornada?.id) { mutableStateOf(initialEstado.name) }
+    var fecha by rememberSaveable(editorSessionKey) { mutableStateOf(initialFecha) }
+    var estadoName by rememberSaveable(editorSessionKey) { mutableStateOf(initialEstado.name) }
     val estado = Estado.fromStorage(estadoName) ?: Estado.ARBITRADO
-    var partidosText by rememberSaveable(existingJornada?.id) { mutableStateOf(initialPartidos) }
-    var brutoText by rememberSaveable(existingJornada?.id) { mutableStateOf(initialBruto) }
-    var nota by rememberSaveable(existingJornada?.id) { mutableStateOf(initialNota) }
-    var rolesDetalle by rememberSaveable(existingJornada?.id) { mutableStateOf(initialRoles) }
-    var certezaName by rememberSaveable(existingJornada?.id) { mutableStateOf(initialCerteza.name) }
+    var partidosText by rememberSaveable(editorSessionKey) { mutableStateOf(initialPartidos) }
+    var brutoText by rememberSaveable(editorSessionKey) { mutableStateOf(initialBruto) }
+    var nota by rememberSaveable(editorSessionKey) { mutableStateOf(initialNota) }
+    var rolesDetalle by rememberSaveable(editorSessionKey) { mutableStateOf(initialRoles) }
+    var certezaName by rememberSaveable(editorSessionKey) { mutableStateOf(initialCerteza.name) }
     val certeza = Certeza.entries.firstOrNull { it.name == certezaName } ?: Certeza.CONFIRMADO
-    var advancedExpanded by rememberSaveable(existingJornada?.id) {
+    var advancedExpanded by rememberSaveable(editorSessionKey) {
         mutableStateOf(
             preferences.showAdvancedFields ||
                 initialRoles.isNotBlank() ||
@@ -162,9 +165,9 @@ fun JornadaEditorScreen(
         )
     }
 
-    val defaultDescuentoRows = remember(existingJornada?.id) {
-        if (existingJornada != null) {
-            existingJornada.descuentos.map { d ->
+    val defaultDescuentoRows = remember(editorSessionKey) {
+        if (prefillSource != null) {
+            prefillSource.descuentos.map { d ->
                 EditableDescuentoRow(
                     conceptoId = d.conceptoId,
                     conceptoNombre = d.conceptoNombre,
@@ -188,7 +191,7 @@ fun JornadaEditorScreen(
         }
     }
 
-    val descuentoRows = rememberSaveable(existingJornada?.id, saver = EditableDescuentoListSaver) {
+    val descuentoRows = rememberSaveable(editorSessionKey, saver = EditableDescuentoListSaver) {
         mutableStateListOf<EditableDescuentoRow>().apply { addAll(defaultDescuentoRows) }
     }
 
@@ -339,7 +342,13 @@ fun JornadaEditorScreen(
         topBar = {
             TopAppBar(
                 title = {
-                    Text(text = if (isEditing) "Editar jornada" else "Nueva jornada")
+                    Text(
+                        text = when {
+                            isEditing -> "Editar jornada"
+                            templateJornada != null -> "Duplicar jornada"
+                            else -> "Nueva jornada"
+                        },
+                    )
                 },
                 navigationIcon = {
                     IconButton(onClick = requestClose) {
@@ -388,7 +397,7 @@ fun JornadaEditorScreen(
                 }
             }
 
-            if (!isEditing && lastArbitratedJornada != null) {
+            if (!isEditing && templateJornada == null && lastArbitratedJornada != null) {
                 Surface(
                     onClick = applyRepeatLast,
                     shape = RoundedCornerShape(14.dp),

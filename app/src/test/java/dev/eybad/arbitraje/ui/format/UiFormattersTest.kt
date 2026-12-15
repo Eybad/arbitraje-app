@@ -4,6 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneOffset
 
 class UiFormattersTest {
@@ -51,6 +52,9 @@ class UiFormattersTest {
         assertEquals("2026", UiFormatters.formatPeriodShort("2026"))
         assertEquals("6", UiFormatters.formatPeriodShort("2026-12-06"))
         assertEquals("Dom 6 dic 2026", UiFormatters.formatPeriodFull("2026-12-06"))
+        assertEquals("DOM", UiFormatters.formatWeekdayShort(LocalDate.of(2026, 12, 6)))
+        assertEquals("Diciembre 2026", UiFormatters.formatMonthYearLong("2026-12"))
+        assertEquals("invalid", UiFormatters.formatMonthYearLong("invalid"))
     }
 
     @Test

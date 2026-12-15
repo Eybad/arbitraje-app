@@ -24,6 +24,11 @@ object UiFormatters {
         "Jul", "Ago", "Sep", "Oct", "Nov", "Dic",
     )
 
+    private val MONTH_LONG_TITLE = listOf(
+        "Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio",
+        "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre",
+    )
+
     private val TIME_FORMATTER: DateTimeFormatter =
         DateTimeFormatter.ofPattern("HH:mm", Locale.ROOT)
 
@@ -92,6 +97,20 @@ object UiFormatters {
         val date = parseIsoDateOrNull(isoDate) ?: return isoDate
         val monthShort = MONTH_SHORT_LOWER[date.monthValue - 1]
         return "${date.dayOfMonth} $monthShort"
+    }
+
+    fun formatWeekdayShort(date: LocalDate): String =
+        dayOfWeekShort(date.dayOfWeek).uppercase(Locale.ROOT)
+
+    fun formatMonthYearLong(yearMonth: String): String {
+        if (yearMonth.length == 7 && yearMonth[4] == '-') {
+            val year = yearMonth.substring(0, 4)
+            val month = yearMonth.substring(5).toIntOrNull()
+            if (month != null && month in 1..12) {
+                return "${MONTH_LONG_TITLE[month - 1]} $year"
+            }
+        }
+        return yearMonth
     }
 
     fun formatPeriodShort(periodo: String): String {
