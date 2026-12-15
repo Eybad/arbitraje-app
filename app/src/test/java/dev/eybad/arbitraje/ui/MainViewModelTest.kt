@@ -20,6 +20,7 @@ import dev.eybad.arbitraje.ui.state.SettingsDestination
 import dev.eybad.arbitraje.ui.state.UndoAction
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -584,6 +585,81 @@ class MainViewModelTest {
             harness.viewModel.performUndo(conceptoUndo!!)
             advanceUntilIdle()
             assertTrue(harness.viewModel.uiState.value.conceptos.first { it.id == activeConcepto.id }.activo)
+        } finally {
+            harness.close()
+        }
+    }
+
+    @Test
+    fun notaQueryDebouncesReloadsAndPreservesPeriodStats() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val harness = createHarness(
+            dispatcher = dispatcher,
+            seed = { repo ->
+                repo.createJornada(
+                    JornadaDraft(
+                        fecha = "2026-05-10",
+                        estado = Estado.ARBITRADO,
+                        partidosTotal = 2.0,
+                        bruto = 200,
+                        nota = "Torneo Apertura",
+                    ),
+                )
+                repo.createJornada(
+                    JornadaDraft(
+                        fecha = "2026-05-11",
+                        estado = Estado.ARBITRADO,
+                        partidosTotal = 1.0,
+                        bruto = 100,
+                        nota = "Amistoso",
+                    ),
+                )
+            },
+        )
+        try {
+            advanceUntilIdle()
+            assertEquals(2, harness.viewModel.uiState.value.jornadas.size)
+            assertEquals(300, harness.viewModel.uiState.value.stats.resumen.neto)
+
+            harness.viewModel.setNotaQuery("Tor")
+            advanceTimeBy(100L)
+            assertEquals(2, harness.viewModel.uiState.value.jornadas.size)
+
+            harness.viewModel.setNotaQuery("Apertura")
+            advanceUntilIdle()
+
+            val filtered = harness.viewModel.uiState.value
+            assertEquals(1, filtered.jornadas.size)
+            assertEquals("Torneo Apertura", filtered.jornadas.first().nota)
+            assertEquals(200, filtered.jornadasSummary.neto)
+            assertEquals(300, filtered.stats.resumen.neto)
+
+            harness.viewModel.setNotaQuery("")
+            advanceUntilIdle()
+            assertEquals(2, harness.viewModel.uiState.value.jornadas.size)
+        } finally {
+            harness.close()
+        }
+    }
+
+    @Test
+    fun updateConceptoWithNullErrorCallbackSurfacesErrorInSnackbar() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val harness = createHarness(dispatcher = dispatcher)
+        try {
+            advanceUntilIdle()
+            val concepto = harness.viewModel.uiState.value.conceptos.first()
+            harness.viewModel.updateConcepto(
+                id = concepto.id,
+                nombre = "",
+                defaultMonto = concepto.defaultMonto,
+                activo = concepto.activo,
+                aliases = concepto.aliases,
+                onError = null,
+            )
+            advanceUntilIdle()
+
+            assertTrue(!harness.viewModel.uiState.value.snackbarMessage.isNullOrBlank())
         } finally {
             harness.close()
         }
