@@ -47,24 +47,24 @@ jobs:
         with:
           gradle-version: "9.6.0"
 
-      - name: Run unit tests, lint and assemble debug/release APKs
+      - name: Run unit tests, lint and assemble preview/release APKs
         run: |
           if [ -x ./gradlew ]; then
-            ./gradlew testDebugUnitTest lintDebug assembleDebug assembleRelease --stacktrace
+            ./gradlew testDebugUnitTest lintDebug assemblePreview assembleRelease --stacktrace
           else
-            gradle testDebugUnitTest lintDebug assembleDebug assembleRelease --stacktrace
+            gradle testDebugUnitTest lintDebug assemblePreview assembleRelease --stacktrace
           fi
-          APK=$(find app/build/outputs/apk/debug -name "*.apk" | head -n 1)
+          APK=$(find app/build/outputs/apk/preview -name "*.apk" | head -n 1)
           test -n "$APK"
           SHORT_SHA=$(printf '%.7s' "$GITHUB_SHA")
-          OUT_APK="$RUNNER_TEMP/arbitraje-${SHORT_SHA}-debug.apk"
+          OUT_APK="$RUNNER_TEMP/arbitraje-${SHORT_SHA}-preview.apk"
           cp "$APK" "$OUT_APK"
           ls -lh "$OUT_APK"
           echo "apk_path=$OUT_APK" >> "$GITHUB_ENV"
 
-      - name: Upload Debug APK artifact
+      - name: Upload Preview APK artifact
         uses: actions/upload-artifact@v7
         with:
-          name: arbitraje-debug-apk
+          name: arbitraje-preview-apk
           path: ${{ env.apk_path }}
           retention-days: 14
