@@ -30,6 +30,7 @@ import dev.eybad.arbitraje.domain.StatsCalculator
 import dev.eybad.arbitraje.domain.StatsSnapshot
 import dev.eybad.arbitraje.domain.StatsSummary
 import dev.eybad.arbitraje.domain.ValidationException
+import dev.eybad.arbitraje.ui.format.UiFormatters
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -51,6 +52,7 @@ import java.nio.charset.StandardCharsets
 import java.time.Clock
 import java.time.LocalDate
 import java.time.YearMonth
+import java.util.Locale
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.roundToInt
 
@@ -304,6 +306,15 @@ class MainViewModel(
         _uiState.update {
             it.copy(
                 editorTarget = JornadaEditorTarget.Edit(jornadaId),
+                detailJornadaId = null,
+            )
+        }
+    }
+
+    fun openDuplicateEditor(jornadaId: Long) {
+        _uiState.update {
+            it.copy(
+                editorTarget = JornadaEditorTarget.Duplicate(jornadaId),
                 detailJornadaId = null,
             )
         }
@@ -832,6 +843,7 @@ class MainViewModel(
                     periodJornadas = loaded.data.periodJornadas,
                     stats = loaded.data.stats,
                     sixMonthAverageNeto = loaded.data.sixMonthAverageNeto,
+                    previousPeriodComparison = loaded.data.previousPeriodComparison,
                     conceptos = loaded.conceptos,
                     totalJornadasInDb = loaded.totalCount,
                     localBackups = loaded.backups,
@@ -881,6 +893,7 @@ class MainViewModel(
                     periodJornadas = data.periodJornadas,
                     stats = data.stats,
                     sixMonthAverageNeto = data.sixMonthAverageNeto,
+                    previousPeriodComparison = data.previousPeriodComparison,
                 )
             }
         }
@@ -906,6 +919,7 @@ class MainViewModel(
                     periodJornadas = data.periodJornadas,
                     stats = data.stats,
                     sixMonthAverageNeto = data.sixMonthAverageNeto,
+                    previousPeriodComparison = data.previousPeriodComparison,
                     conceptos = conceptos,
                     lastArbitratedJornada = lastArbitrated,
                     snackbarEvent = event ?: it.snackbarEvent,
@@ -925,10 +939,12 @@ class MainViewModel(
             repository.listJornadas(periodFilter, ascending = false)
         }
         val stats = StatsCalculator.compute(periodJornadas)
-        val sixMonthAvg = if (state.periodMode == PeriodFilterMode.CURRENT_MONTH) {
-            computeSixMonthAverageNeto(state.selectedYear, state.selectedMonth)
-        } else {
-            null
+        val (sixMonthAvg, previousComparison) = when (state.periodMode) {
+            PeriodFilterMode.CURRENT_MONTH -> computeMonthlyHistoryComparisons(state.selectedYear, state.selectedMonth)
+            PeriodFilterMode.CURRENT_YEAR -> null to computePreviousYearComparison(state.selectedYear)
+            PeriodFilterMode.CUSTOM_RANGE,
+            PeriodFilterMode.ALL,
+            -> null to null
         }
         return FilteredData(
             jornadas = jornadasDesc,
@@ -936,24 +952,57 @@ class MainViewModel(
             periodJornadas = periodJornadas,
             stats = stats,
             sixMonthAverageNeto = sixMonthAvg,
+            previousPeriodComparison = previousComparison,
         )
     }
 
-    private fun computeSixMonthAverageNeto(year: Int, month: Int): Int? {
+    private fun computeMonthlyHistoryComparisons(
+        year: Int,
+        month: Int,
+    ): Pair<Int?, PreviousPeriodComparison?> {
         val selectedYm = YearMonth.of(year, month)
         val fromYm = selectedYm.minusMonths(6)
-        val toYm = selectedYm.minusMonths(1)
+        val prevYm = selectedYm.minusMonths(1)
         val history = repository.listJornadas(
             JornadaFilter(
                 fechaDesde = fromYm.atDay(1).toString(),
-                fechaHasta = toYm.atEndOfMonth().toString(),
+                fechaHasta = prevYm.atEndOfMonth().toString(),
                 estado = Estado.ARBITRADO,
             ),
             ascending = true,
         )
         val monthly = StatsCalculator.byMonth(StatsCalculator.filterValidMonetary(history))
-        if (monthly.isEmpty()) return null
-        return (monthly.sumOf { it.neto }.toDouble() / monthly.size.toDouble()).roundToInt()
+        if (monthly.isEmpty()) return null to null
+        val sixMonthAvg = (monthly.sumOf { it.neto }.toDouble() / monthly.size.toDouble()).roundToInt()
+        val prevPeriodKey = prevYm.toString()
+        val prevMonthRow = monthly.firstOrNull { it.periodo == prevPeriodKey }
+        val prevComparison = prevMonthRow
+            ?.takeIf { it.neto > 0 }
+            ?.let {
+                PreviousPeriodComparison(
+                    label = UiFormatters.formatPeriodShort(prevPeriodKey),
+                    previousNeto = it.neto,
+                )
+            }
+        return sixMonthAvg to prevComparison
+    }
+
+    private fun computePreviousYearComparison(year: Int): PreviousPeriodComparison? {
+        val prevYear = year - 1
+        val prevJornadas = repository.listJornadas(
+            JornadaFilter(
+                fechaDesde = String.format(Locale.ROOT, "%04d-01-01", prevYear),
+                fechaHasta = String.format(Locale.ROOT, "%04d-12-31", prevYear),
+                estado = Estado.ARBITRADO,
+            ),
+            ascending = true,
+        )
+        val prevSummary = StatsCalculator.summarize(StatsCalculator.filterValidMonetary(prevJornadas))
+        if (prevSummary.jornadas == 0 || prevSummary.neto <= 0) return null
+        return PreviousPeriodComparison(
+            label = prevYear.toString(),
+            previousNeto = prevSummary.neto,
+        )
     }
 
     private fun mapStartupTab(tab: StartupTab): AppTab = when (tab) {
@@ -973,6 +1022,7 @@ class MainViewModel(
         val periodJornadas: List<Jornada>,
         val stats: StatsSnapshot,
         val sixMonthAverageNeto: Int?,
+        val previousPeriodComparison: PreviousPeriodComparison?,
     )
 
     private data class LoadedSnapshot(

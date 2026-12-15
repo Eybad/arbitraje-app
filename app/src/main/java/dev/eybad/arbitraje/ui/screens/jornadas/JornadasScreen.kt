@@ -40,6 +40,7 @@ import dev.eybad.arbitraje.data.prefs.ListDensity
 import dev.eybad.arbitraje.domain.Certeza
 import dev.eybad.arbitraje.domain.Estado
 import dev.eybad.arbitraje.domain.Jornada
+import dev.eybad.arbitraje.domain.StatsCalculator
 import dev.eybad.arbitraje.domain.StatsSummary
 import dev.eybad.arbitraje.domain.Validation
 import dev.eybad.arbitraje.ui.components.AppIcon
@@ -56,6 +57,13 @@ import java.time.LocalDate
 private val MONTH_SHORT_LABELS = listOf(
     "ENE", "FEB", "MAR", "ABR", "MAY", "JUN",
     "JUL", "AGO", "SEP", "OCT", "NOV", "DIC",
+)
+
+private data class MonthJornadasGroup(
+    val monthKey: String,
+    val label: String,
+    val jornadas: List<Jornada>,
+    val summary: StatsSummary,
 )
 
 @Composable
@@ -81,6 +89,26 @@ fun JornadasScreen(
     val referenceYear = state.selectedYear
     val includeYearInDates = state.periodMode == PeriodFilterMode.ALL ||
         state.periodMode == PeriodFilterMode.CUSTOM_RANGE
+    val showMonthHeaders = state.periodMode != PeriodFilterMode.CURRENT_MONTH
+    val monthGroups = remember(state.jornadas, showMonthHeaders) {
+        if (!showMonthHeaders) {
+            emptyList()
+        } else {
+            val grouped = LinkedHashMap<String, MutableList<Jornada>>()
+            for (jornada in state.jornadas) {
+                val key = if (jornada.fecha.length >= 7) jornada.fecha.substring(0, 7) else jornada.fecha
+                grouped.getOrPut(key) { mutableListOf() }.add(jornada)
+            }
+            grouped.map { (key, list) ->
+                MonthJornadasGroup(
+                    monthKey = key,
+                    label = UiFormatters.formatMonthYearLong(key),
+                    jornadas = list,
+                    summary = StatsCalculator.summarize(StatsCalculator.filterValidMonetary(list)),
+                )
+            }
+        }
+    }
 
     LazyColumn(
         state = listState,
@@ -192,36 +220,83 @@ fun JornadasScreen(
                 }
             }
             else -> {
-                items(
-                    items = state.jornadas,
-                    key = { it.id },
-                    contentType = { if (density == ListDensity.CARDS) "card" else "compact" },
-                ) { jornada ->
-                    val formattedDate = UiFormatters.formatJornadaDate(
-                        isoDate = jornada.fecha,
-                        includeYear = includeYearInDates,
-                        referenceYear = referenceYear,
-                    )
-                    if (density == ListDensity.CARDS) {
-                        JornadaCardRow(
-                            jornada = jornada,
-                            formattedDate = formattedDate,
+                if (showMonthHeaders) {
+                    for ((groupIndex, group) in monthGroups.withIndex()) {
+                        item(key = "month_header_${group.monthKey}", contentType = "month_header") {
+                            MonthSectionHeader(
+                                label = group.label,
+                                totalCount = group.jornadas.size,
+                                summary = group.summary,
+                                currencySymbol = currency,
+                                modifier = Modifier.padding(top = if (groupIndex == 0) 2.dp else 10.dp),
+                            )
+                        }
+                        items(
+                            items = group.jornadas,
+                            key = { it.id },
+                            contentType = { if (density == ListDensity.CARDS) "card" else "compact" },
+                        ) { jornada ->
+                            val formattedDate = UiFormatters.formatJornadaDate(
+                                isoDate = jornada.fecha,
+                                includeYear = includeYearInDates,
+                                referenceYear = referenceYear,
+                            )
+                            if (density == ListDensity.CARDS) {
+                                JornadaCardRow(
+                                    jornada = jornada,
+                                    formattedDate = formattedDate,
+                                    includeYear = includeYearInDates,
+                                    currencySymbol = currency,
+                                    onClick = { onSelectJornada(jornada.id) },
+                                    modifier = Modifier.animateItem(),
+                                )
+                            } else {
+                                Column(modifier = Modifier.animateItem()) {
+                                    JornadaCompactRow(
+                                        jornada = jornada,
+                                        formattedDate = formattedDate,
+                                        currencySymbol = currency,
+                                        onClick = { onSelectJornada(jornada.id) },
+                                    )
+                                    HorizontalDivider(
+                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    items(
+                        items = state.jornadas,
+                        key = { it.id },
+                        contentType = { if (density == ListDensity.CARDS) "card" else "compact" },
+                    ) { jornada ->
+                        val formattedDate = UiFormatters.formatJornadaDate(
+                            isoDate = jornada.fecha,
                             includeYear = includeYearInDates,
-                            currencySymbol = currency,
-                            onClick = { onSelectJornada(jornada.id) },
-                            modifier = Modifier.animateItem(),
+                            referenceYear = referenceYear,
                         )
-                    } else {
-                        Column(modifier = Modifier.animateItem()) {
-                            JornadaCompactRow(
+                        if (density == ListDensity.CARDS) {
+                            JornadaCardRow(
                                 jornada = jornada,
                                 formattedDate = formattedDate,
+                                includeYear = includeYearInDates,
                                 currencySymbol = currency,
                                 onClick = { onSelectJornada(jornada.id) },
+                                modifier = Modifier.animateItem(),
                             )
-                            HorizontalDivider(
-                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
-                            )
+                        } else {
+                            Column(modifier = Modifier.animateItem()) {
+                                JornadaCompactRow(
+                                    jornada = jornada,
+                                    formattedDate = formattedDate,
+                                    currencySymbol = currency,
+                                    onClick = { onSelectJornada(jornada.id) },
+                                )
+                                HorizontalDivider(
+                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+                                )
+                            }
                         }
                     }
                 }
@@ -269,13 +344,20 @@ private fun JornadaCardRow(
                         shape = RoundedCornerShape(12.dp),
                         color = MaterialTheme.colorScheme.surfaceContainerHigh,
                         contentColor = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.width(48.dp),
+                        modifier = Modifier.width(52.dp),
                     ) {
                         Column(
-                            modifier = Modifier.padding(vertical = 6.dp, horizontal = 4.dp),
+                            modifier = Modifier.padding(vertical = 5.dp, horizontal = 4.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(0.dp),
                         ) {
+                            Text(
+                                text = UiFormatters.formatWeekdayShort(parsedDate),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                            )
                             Text(
                                 text = parsedDate.dayOfMonth.toString(),
                                 style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
@@ -471,5 +553,45 @@ private fun JornadaCompactRow(
                 overflow = TextOverflow.Ellipsis,
             )
         }
+    }
+}
+
+@Composable
+private fun MonthSectionHeader(
+    label: String,
+    totalCount: Int,
+    summary: StatsSummary,
+    currencySymbol: String,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        val countLabel = if (totalCount == 1) "1 jorn" else "$totalCount jorn"
+        val metaText = if (summary.jornadas > 0) {
+            "$countLabel · ${UiFormatters.formatMoney(summary.neto, currencySymbol)}"
+        } else {
+            countLabel
+        }
+        Text(
+            text = metaText,
+            style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+            fontWeight = FontWeight.Medium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+        )
     }
 }

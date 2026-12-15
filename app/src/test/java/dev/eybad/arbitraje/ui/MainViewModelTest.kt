@@ -14,6 +14,7 @@ import dev.eybad.arbitraje.domain.Certeza
 import dev.eybad.arbitraje.domain.DescuentoDraft
 import dev.eybad.arbitraje.domain.Estado
 import dev.eybad.arbitraje.domain.JornadaDraft
+import dev.eybad.arbitraje.ui.state.JornadaEditorTarget
 import dev.eybad.arbitraje.ui.state.MainViewModel
 import dev.eybad.arbitraje.ui.state.PeriodFilterMode
 import dev.eybad.arbitraje.ui.state.SettingsDestination
@@ -660,6 +661,76 @@ class MainViewModelTest {
             advanceUntilIdle()
 
             assertTrue(!harness.viewModel.uiState.value.snackbarMessage.isNullOrBlank())
+        } finally {
+            harness.close()
+        }
+    }
+
+    @Test
+    fun openDuplicateEditorTargetsSourceAndClearsDetail() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val harness = createHarness(dispatcher = dispatcher)
+        try {
+            advanceUntilIdle()
+            harness.viewModel.openDetail(42L)
+            assertEquals(42L, harness.viewModel.uiState.value.detailJornadaId)
+
+            harness.viewModel.openDuplicateEditor(42L)
+            val state = harness.viewModel.uiState.value
+            assertNull(state.detailJornadaId)
+            assertEquals(JornadaEditorTarget.Duplicate(42L), state.editorTarget)
+        } finally {
+            harness.close()
+        }
+    }
+
+    @Test
+    fun previousPeriodComparisonComputesPreviousMonthAndPreviousYear() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val harness = createHarness(
+            dispatcher = dispatcher,
+            seed = { repo ->
+                repo.createJornada(
+                    JornadaDraft(
+                        fecha = "2026-05-10",
+                        estado = Estado.ARBITRADO,
+                        partidosTotal = 2.0,
+                        bruto = 300,
+                    ),
+                )
+                repo.createJornada(
+                    JornadaDraft(
+                        fecha = "2026-04-12",
+                        estado = Estado.ARBITRADO,
+                        partidosTotal = 2.0,
+                        bruto = 200,
+                    ),
+                )
+                repo.createJornada(
+                    JornadaDraft(
+                        fecha = "2025-11-08",
+                        estado = Estado.ARBITRADO,
+                        partidosTotal = 4.0,
+                        bruto = 400,
+                    ),
+                )
+            },
+        )
+        try {
+            advanceUntilIdle()
+            val monthComp = harness.viewModel.uiState.value.previousPeriodComparison
+            assertEquals("Abr", monthComp?.label)
+            assertEquals(200, monthComp?.previousNeto)
+
+            harness.viewModel.setPeriodMode(PeriodFilterMode.CURRENT_YEAR)
+            advanceUntilIdle()
+            val yearComp = harness.viewModel.uiState.value.previousPeriodComparison
+            assertEquals("2025", yearComp?.label)
+            assertEquals(400, yearComp?.previousNeto)
+
+            harness.viewModel.setPeriodMode(PeriodFilterMode.ALL)
+            advanceUntilIdle()
+            assertNull(harness.viewModel.uiState.value.previousPeriodComparison)
         } finally {
             harness.close()
         }
