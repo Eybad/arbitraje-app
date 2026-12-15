@@ -47,12 +47,12 @@ jobs:
         with:
           gradle-version: "9.6.0"
 
-      - name: Run unit tests, lint and assemble debug APK
+      - name: Run unit tests, lint and assemble debug/release APKs
         run: |
           if [ -x ./gradlew ]; then
-            ./gradlew testDebugUnitTest lintDebug assembleDebug --stacktrace
+            ./gradlew testDebugUnitTest lintDebug assembleDebug assembleRelease --stacktrace
           else
-            gradle testDebugUnitTest lintDebug assembleDebug --stacktrace
+            gradle testDebugUnitTest lintDebug assembleDebug assembleRelease --stacktrace
           fi
           APK=$(find app/build/outputs/apk/debug -name "*.apk" | head -n 1)
           test -n "$APK"
