@@ -36,6 +36,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -64,6 +65,7 @@ class MainViewModel(
 ) {
     private val scope = CoroutineScope(SupervisorJob() + mainDispatcher)
     private var reloadJob: Job? = null
+    private var listReloadJob: Job? = null
     private val snackbarIdCounter = AtomicLong(0L)
 
     private val _uiState: MutableStateFlow<MainUiState>
@@ -222,7 +224,7 @@ class MainViewModel(
                 showNonArbitrated = if (estado != null && estado != Estado.ARBITRADO) true else it.showNonArbitrated,
             )
         }
-        reloadJornadasAndStats()
+        reloadJornadasListOnly()
     }
 
     fun drillDownToEstado(estado: Estado) {
@@ -235,13 +237,13 @@ class MainViewModel(
                 showNonArbitrated = if (estado != Estado.ARBITRADO) true else it.showNonArbitrated,
             )
         }
-        reloadJornadasAndStats()
+        reloadJornadasListOnly()
     }
 
     fun setNotaQuery(query: String) {
         if (_uiState.value.notaQuery == query) return
         _uiState.update { it.copy(notaQuery = query) }
-        reloadJornadasAndStats()
+        reloadJornadasListOnly(debounceMs = if (query.isEmpty()) 0L else SEARCH_DEBOUNCE_MS)
     }
 
     fun toggleShowNonArbitrated() {
@@ -252,7 +254,7 @@ class MainViewModel(
                 estadoFilter = if (!next) null else state.estadoFilter,
             )
         }
-        reloadJornadasAndStats()
+        reloadJornadasListOnly()
     }
 
     fun clearFilters() {
@@ -527,7 +529,7 @@ class MainViewModel(
                 estadoFilter = if (!show && state.estadoFilter != Estado.ARBITRADO) null else state.estadoFilter,
             )
         }
-        reloadJornadasAndStats()
+        reloadJornadasListOnly()
     }
 
     fun previewImport(
@@ -573,7 +575,10 @@ class MainViewModel(
         _uiState.update { it.copy(pendingImportPreview = null, isImportBusy = false) }
         if (current is ImportPreview.DatabasePreview) {
             scope.launch(ioDispatcher) {
-                current.details.tempFile.delete()
+                val tempFile = current.details.tempFile
+                tempFile.delete()
+                File("${tempFile.absolutePath}-wal").delete()
+                File("${tempFile.absolutePath}-shm").delete()
             }
         }
     }
@@ -806,6 +811,7 @@ class MainViewModel(
 
     fun reloadAll() {
         reloadJob?.cancel()
+        listReloadJob?.cancel()
         reloadJob = scope.launch {
             val state = _uiState.value
             val loaded = withContext(ioDispatcher) {
@@ -839,8 +845,31 @@ class MainViewModel(
         scope.cancel()
     }
 
+    private fun reloadJornadasListOnly(debounceMs: Long = 0L) {
+        listReloadJob?.cancel()
+        listReloadJob = scope.launch {
+            if (debounceMs > 0L) {
+                delay(debounceMs)
+            }
+            val filter = _uiState.value.activeFilter
+            val (jornadasDesc, jornadasSummary) = withContext(ioDispatcher) {
+                val list = repository.listJornadas(filter, ascending = false)
+                val summary = StatsCalculator.summarize(StatsCalculator.filterValidMonetary(list))
+                list to summary
+            }
+            _uiState.update {
+                it.copy(
+                    isLoading = false,
+                    jornadas = jornadasDesc,
+                    jornadasSummary = jornadasSummary,
+                )
+            }
+        }
+    }
+
     private fun reloadJornadasAndStats() {
         reloadJob?.cancel()
+        listReloadJob?.cancel()
         reloadJob = scope.launch {
             val state = _uiState.value
             val data = withContext(ioDispatcher) { loadFilteredData(state) }
@@ -859,6 +888,7 @@ class MainViewModel(
 
     private fun reloadConceptosAndData(event: SnackbarEvent?) {
         reloadJob?.cancel()
+        listReloadJob?.cancel()
         reloadJob = scope.launch {
             val state = _uiState.value
             val (data, conceptos, lastArbitrated) = withContext(ioDispatcher) {
@@ -952,4 +982,8 @@ class MainViewModel(
         val backups: List<dev.eybad.arbitraje.data.db.LocalBackupInfo>,
         val lastArbitrated: Jornada?,
     )
+
+    companion object {
+        private const val SEARCH_DEBOUNCE_MS = 200L
+    }
 }

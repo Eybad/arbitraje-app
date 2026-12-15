@@ -37,6 +37,7 @@ class BackupManagerTest {
         backupManager = BackupManager(context, helper)
         backupManager.backupsDir.deleteRecursively()
         backupManager.exportCacheDir.deleteRecursively()
+        backupManager.importTempDir.deleteRecursively()
     }
 
     @After
@@ -47,6 +48,7 @@ class BackupManagerTest {
         File("${dbFile.path}-shm").delete()
         backupManager.backupsDir.deleteRecursively()
         backupManager.exportCacheDir.deleteRecursively()
+        backupManager.importTempDir.deleteRecursively()
     }
 
     @Test
@@ -119,9 +121,18 @@ class BackupManagerTest {
         val twoDaysAgo = System.currentTimeMillis() - 48L * 60L * 60L * 1000L
         staleFile.setLastModified(twoDaysAgo)
 
+        backupManager.importTempDir.mkdirs()
+        val staleImportTmp = File(backupManager.importTempDir, "restore_stale.db")
+        staleImportTmp.writeBytes(byteArrayOf(1, 2, 3))
+        staleImportTmp.setLastModified(twoDaysAgo)
+        val freshImportTmp = File(backupManager.importTempDir, "restore_fresh.db")
+        freshImportTmp.writeBytes(byteArrayOf(4, 5, 6))
+
         backupManager.cleanupOldExportCache()
 
         assertFalse("Expired cache file should be deleted", staleFile.exists())
         assertTrue("Fresh export file should remain", exportTarget.exists())
+        assertFalse("Expired import temp file should be deleted", staleImportTmp.exists())
+        assertTrue("Fresh import temp file should remain", freshImportTmp.exists())
     }
 }

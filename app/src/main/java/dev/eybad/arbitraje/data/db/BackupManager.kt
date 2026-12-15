@@ -39,6 +39,9 @@ class BackupManager(
     val exportCacheDir: File
         get() = File(context.cacheDir, "exports")
 
+    val importTempDir: File
+        get() = File(context.cacheDir, "import_tmp")
+
     fun createLocalBackup(maxKeep: Int = 10): File {
         require(maxKeep >= 1) { "La cantidad máxima de respaldos debe ser al menos 1" }
         onBeforeCopy()
@@ -93,11 +96,16 @@ class BackupManager(
     }
 
     fun cleanupOldExportCache(maxAgeMillis: Long = DEFAULT_EXPORT_CACHE_MAX_AGE_MILLIS) {
-        if (!exportCacheDir.isDirectory) return
         val cutoff = System.currentTimeMillis() - maxAgeMillis
-        val files = exportCacheDir.listFiles() ?: return
+        pruneExpiredFiles(exportCacheDir, cutoff)
+        pruneExpiredFiles(importTempDir, cutoff)
+    }
+
+    private fun pruneExpiredFiles(dir: File, cutoffMillis: Long) {
+        if (!dir.isDirectory) return
+        val files = dir.listFiles() ?: return
         for (file in files) {
-            if (file.isFile && file.lastModified() < cutoff) {
+            if (file.isFile && file.lastModified() < cutoffMillis) {
                 file.delete()
             }
         }
