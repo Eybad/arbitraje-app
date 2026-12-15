@@ -16,6 +16,8 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -575,6 +577,7 @@ private fun ArbitrajeRoot(
                     pageCount = { tabs.size },
                 )
                 val currentActiveTab by rememberUpdatedState(state.activeTab)
+                var lastSyncedFromPager by remember { mutableStateOf<AppTab?>(null) }
                 val visualTab by remember(pagerState, tabs) {
                     derivedStateOf {
                         tabs.getOrElse(pagerState.targetPage) { currentActiveTab }
@@ -586,12 +589,18 @@ private fun ArbitrajeRoot(
                         .collect { page ->
                             val targetTab = tabs.getOrNull(page) ?: return@collect
                             if (targetTab != currentActiveTab) {
+                                lastSyncedFromPager = targetTab
                                 viewModel.selectTab(targetTab)
                             }
                         }
                 }
 
                 LaunchedEffect(state.activeTab) {
+                    if (lastSyncedFromPager == state.activeTab) {
+                        lastSyncedFromPager = null
+                        return@LaunchedEffect
+                    }
+                    lastSyncedFromPager = null
                     val targetPage = tabs.indexOf(state.activeTab)
                     if (
                         targetPage >= 0 &&
@@ -600,9 +609,9 @@ private fun ArbitrajeRoot(
                         if (motion.enabled) {
                             pagerState.animateScrollToPage(
                                 page = targetPage,
-                                animationSpec = tween(
-                                    durationMillis = motion.fastMs,
-                                    easing = FastOutSlowInEasing,
+                                animationSpec = spring(
+                                    dampingRatio = Spring.DampingRatioNoBouncy,
+                                    stiffness = Spring.StiffnessMediumLow,
                                 ),
                             )
                         } else {
@@ -740,7 +749,24 @@ private fun ArbitrajeRoot(
                                         }
                                     }
                                 } else {
+                                    lastSyncedFromPager = null
+                                    val targetPage = tabs.indexOf(tab)
                                     viewModel.selectTab(tab)
+                                    if (state.activeTab == tab && targetPage >= 0) {
+                                        coroutineScope.launch {
+                                            if (motion.enabled) {
+                                                pagerState.animateScrollToPage(
+                                                    page = targetPage,
+                                                    animationSpec = spring(
+                                                        dampingRatio = Spring.DampingRatioNoBouncy,
+                                                        stiffness = Spring.StiffnessMediumLow,
+                                                    ),
+                                                )
+                                            } else {
+                                                pagerState.scrollToPage(targetPage)
+                                            }
+                                        }
+                                    }
                                 }
                             },
                         )
